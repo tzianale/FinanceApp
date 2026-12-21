@@ -1,0 +1,19 @@
+//! Firn AI's backend: the watchlist and its price feeds, the portfolio,
+//! the paper-only order guard, Claude and the DayTrader. The Tauri shell
+//! calls it through `Backend::call`, with the method names of `window.api`.
+
+pub mod accountlog;
+pub mod activity;
+pub mod csv;
+pub mod history;
+pub mod options;
+pub mod portfolio;
+pub mod scanner;
+pub mod sessions;
+pub mod stock;
+pub mod storage;
+pub mod summary;
+pub mod symbol;
+pub mod text;
+pub mod tz;
+pub mod util;

@@ -5,7 +5,10 @@ description = "Firn AI"
 authors = ["Alexis Tziantopoulos"]
 license = "MIT"
 edition = "2021"
-rust-version = "1.80"
+rust-version = "1.88"
+
+[workspace]
+members = [".", "backend"]
 
 [lib]
 name = "firn_lib"
@@ -29,6 +32,7 @@ getrandom = "0.3"
 keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
 opener = "0.8"
 url = "2"
+firn-backend = { path = "backend" }
 
 [dev-dependencies]
 tempfile = "3"
