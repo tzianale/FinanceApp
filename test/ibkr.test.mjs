@@ -540,3 +540,17 @@ test("option orders: one leg as an option, a spread as a combo of both legs", as
   ]);
   assert.deepEqual([order2.action, order2.totalQuantity, order2.lmtPrice], ["BUY", 2, 3.4]);
 });
+
+test("stocks without quotes get their price from the latest 5-minute bar", async (t) => {
+  const { feed, tws } = makeFeed(["AAPL"], t);
+  const trades = [];
+  feed.on("trades", (batch) => trades.push(...batch));
+  feed.quoteSilenceMs = 20;
+  feed.getHistory = async () => [{ t: 1, o: 339, h: 341, l: 338, c: 340.48 }];
+  tws.ready();
+  for (let i = 0; i < 100 && !feed.barPrices.has("AAPL"); i++) await new Promise((r) => setTimeout(r, 20));
+  feed.flush();
+  const aapl = trades.find((x) => x.symbol === "AAPL");
+  assert.equal(aapl?.price, 340.48);
+  assert.equal(aapl.delayed, true);
+});

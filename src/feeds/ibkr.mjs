@@ -30,6 +30,11 @@ const CONTRACT_REFRESH_MS = 6 * 3_600_000;
 // Trades placed in TWS aren't pushed to other API clients, so ask again now and then.
 const ACTIVITY_REFRESH_MS = 60_000;
 const HISTORY_TIMEOUT_MS = 30_000;
+// Without a market data subscription (common on new paper accounts) TWS sends
+// no quotes at all, not even delayed ones, but it does send historical bars.
+// Stocks without a quote for this long get their price from the latest bar.
+const QUOTE_SILENCE_MS = 20_000;
+const BAR_POLL_MS = 60_000;
 const SEARCH_TIMEOUT_MS = 10_000;
 // IBKR allows one symbol search per second.
 const SEARCH_MIN_GAP_MS = 1_000;
@@ -109,6 +114,9 @@ export default class IbkrFeed extends PriceFeed {
     this.reqIds = new Map(); // symbol -> reqId
     this.symbolsByReq = new Map(); // reqId -> symbol
     this.hasLast = new Set(); // symbols that have had a real trade price
+    this.quoteAt = new Map(); // symbol -> time of the last quote tick
+    this.barPrices = new Map(); // symbol -> { price, time } from historical bars
+    this.quoteSilenceMs = QUOTE_SILENCE_MS;
     this.placedOrders = new Set(); // ids of orders this app sent; kept across reconnects
     this.nextOrderId = null;
     this.positions = new Map(); // "account|conId" -> raw position
@@ -256,6 +264,11 @@ export default class IbkrFeed extends PriceFeed {
       this.activityTimer = setInterval(() => this.#refreshActivity(), ACTIVITY_REFRESH_MS);
       clearInterval(this.contractTimer);
       this.contractTimer = setInterval(() => this.symbols.forEach((s) => this.#requestContract(s)), CONTRACT_REFRESH_MS);
+      this.connectedAt = Date.now();
+      clearInterval(this.barTimer);
+      this.barTimer = setInterval(() => this.#pollBars(), BAR_POLL_MS);
+      clearTimeout(this.firstBarPoll);
+      this.firstBarPoll = setTimeout(() => this.#pollBars(), this.quoteSilenceMs);
       this.startFlushing();
     });
 
@@ -581,6 +594,35 @@ export default class IbkrFeed extends PriceFeed {
     this.ib.cancelOrder(orderId);
   }
 
+  /**
+   * Prices from 5-minute bars for stocks TWS sends no quotes for. Marked
+   * delayed: a bar price can be up to a few minutes old.
+   */
+  async #pollBars() {
+    if (!this.ready) return;
+    const now = Date.now();
+    for (const symbol of [...this.symbols]) {
+      const quoted = this.quoteAt.get(symbol);
+      if (quoted && now - quoted < this.quoteSilenceMs) continue;
+      if (!quoted && now - (this.connectedAt ?? now) < this.quoteSilenceMs) continue;
+      let bars;
+      try {
+        bars = await this.getHistory(symbol, "1D");
+      } catch {
+        continue;
+      }
+      const last = bars.at(-1);
+      if (!last || !(last.c > 0) || !this.ready) continue;
+      this.barPrices.set(symbol, { price: last.c, time: now });
+      this.push({ symbol, price: last.c, time: now, currency: toIbkrContract(symbol).currency, delayed: true, isClose: false });
+    }
+  }
+
+  /** The newest price for a symbol from quotes or bars, if any. */
+  #knownBarPrice(symbol) {
+    return this.barPrices.get(symbol)?.price ?? null;
+  }
+
   #request(symbol) {
     const contract = toIbkrContract(symbol);
     if (!contract) {
@@ -744,6 +786,14 @@ export default class IbkrFeed extends PriceFeed {
       const snap = await this.#snapshot(params.conId);
       price = snap?.last ?? snap?.close ?? null;
     }
+    if (!price) price = this.#knownBarPrice(symbol);
+    if (!price) {
+      try {
+        price = (await this.getHistory(symbol, "1D")).at(-1)?.c ?? null;
+      } catch {
+        price = null;
+      }
+    }
     if (!price) throw new Error("No price for this stock right now, so the strikes near it can't be chosen.");
 
     const strikes = strikesNear(params.strikes, price, 20, 0.2);
@@ -772,6 +822,9 @@ export default class IbkrFeed extends PriceFeed {
     this.ib?.cancelMktData(statsId);
 
     const contracts = quotes.map(([, q]) => q.c).filter((c) => c.bid || c.ask || c.last || c.model || c.volume || c.openInterest);
+    if (!contracts.length && quotes.length) {
+      throw new Error("TWS sent no option prices. Option quotes need a market data subscription for options on your IBKR account (for US stocks: OPRA, in Client Portal under Settings → Market Data Subscriptions).");
+    }
     const noData = quotes.length > 0 && quotes.every(([, q]) => q.noData);
     if (!contracts.length) {
       throw new Error(noData ? "Your IBKR account has no options market data (for US options: the OPRA subscription)." : "IBKR sent no option prices for this expiry. Try another one.");
@@ -986,6 +1039,7 @@ export default class IbkrFeed extends PriceFeed {
     const isLast = LAST_TICKS.has(field);
     const isClose = CLOSE_TICKS.has(field);
     if (!isLast && !isClose) return;
+    this.quoteAt.set(symbol, Date.now());
     if (isClose) this.reference(symbol, value);
     // Use the previous close only until a real trade comes in.
     if (isClose && this.hasLast.has(symbol)) return;
@@ -1085,6 +1139,9 @@ export default class IbkrFeed extends PriceFeed {
 
   #teardown() {
     clearTimeout(this.reconnectTimer);
+    clearInterval(this.barTimer);
+    clearTimeout(this.firstBarPoll);
+    this.barTimer = null;
     for (const req of [...this.optionReqs.values()]) req.fail?.(new Error("The connection to TWS was lost."));
     this.optionReqs.clear();
     clearInterval(this.activityTimer);
