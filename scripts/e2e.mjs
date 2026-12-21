@@ -19,6 +19,9 @@ if (!binary || !outDir) throw new Error("usage: node scripts/e2e.mjs <firn binar
 mkdirSync(outDir, { recursive: true });
 const csvPath = join(outDir, "export.csv");
 const DRIVER = "http://127.0.0.1:4444";
+// FIRN_E2E_MODE=tws: against a running TWS paper account. Read-only: the checks that
+// could send an order (DayTrader, crash while it runs) are skipped.
+const TWS = process.env.FIRN_E2E_MODE === "tws";
 
 async function wd(method, path, body) {
   const res = await fetch(DRIVER + path, { method, headers: { "content-type": "application/json" }, body: body && JSON.stringify(body) });
@@ -45,7 +48,11 @@ async function inPage(body, ...args) {
 }
 
 const results = [];
-async function check(name, fn) {
+async function check(name, fn, { demoOnly = false } = {}) {
+  if (demoOnly && TWS) {
+    console.log(`skip ${name} (demo only)`);
+    return;
+  }
   try {
     const detail = await fn();
     results.push({ name, ok: true, detail });
@@ -78,15 +85,30 @@ async function screenshot(name) {
 try {
   await goTo("index.html");
 
+  if (TWS) {
+    await check("connects to TWS", async () => {
+      for (let i = 0; i < 60; i++) {
+        const { status } = await inPage("return api.getState();");
+        if (status === "live") return status;
+        if (["no-gateway", "client-id-in-use"].includes(status)) throw new Error(status);
+        await sleep(500);
+      }
+      throw new Error("not live after 30 s");
+    });
+  }
+
   await check("watchlist loads with demo stocks", async () => {
     const s = await inPage("return api.getState();");
-    expect(s.settings.demo === true, "not in demo mode");
-    expect(s.stocks.length >= 4, `only ${s.stocks.length} stocks`);
+    expect(s.settings.demo === !TWS, `demo is ${s.settings.demo}`);
+    expect(s.stocks.length >= (TWS ? 1 : 4), `only ${s.stocks.length} stocks`);
     return s.stocks.map((x) => x.symbol).join(" ");
   });
 
   await check("live prices arrive as events", async () => {
-    const stocks = await inPage("return await new Promise((r, j) => { api.onStockUpdate(r); setTimeout(() => j(new Error('no update in 15 s')), 15000); });");
+    const stocks = await inPage(`return await new Promise((r, j) => {
+      api.onStockUpdate((s) => { if (s.some((x) => typeof x.price === 'number')) r(s); });
+      setTimeout(() => j(new Error('no priced update in ${TWS ? 60 : 15} s')), ${TWS ? 60000 : 15000});
+    });`);
     expect(stocks.some((s) => typeof s.price === "number"), "no prices");
     return `${stocks.length} stocks`;
   });
@@ -115,11 +137,13 @@ try {
   await goTo("portfolio.html");
   await check("portfolio has positions", async () => {
     const p = await inPage("return api.getPortfolio();");
-    expect(p.positions.length > 0, "no positions");
-    return `${p.positions.length} positions`;
+    // A paper account may hold nothing; it must still load.
+    expect(TWS ? p.loaded : p.positions.length > 0, TWS ? "not loaded" : "no positions");
+    return `${p.positions.length} positions, ${p.accounts?.length ?? 0} accounts`;
   });
   await check("CSV export writes a UTF-8 file with BOM", async () => {
     const r = await inPage("return api.exportCsv('positions');");
+    if (TWS && r.error === "Nothing to export yet.") return "no positions to export on this account";
     expect(r.ok, JSON.stringify(r));
     const text = readFileSync(csvPath, "utf8");
     expect(text.charCodeAt(0) === 0xfeff, "no BOM");
@@ -142,12 +166,14 @@ try {
   await goTo("options.html");
   await check("option chain loads", async () => {
     const r = await inPage("return api.getOptionChain('AAPL');");
+    if (TWS && /market data subscription/.test(r.error ?? "")) return "needs an OPRA subscription: " + r.error.slice(0, 40);
     expect(r.ok !== false, r.error);
     return Object.keys(r).join(",");
   });
   let candidate = null;
   await check("Options Scout finds candidates", async () => {
     const r = await inPage("return api.scoutOptions({ symbol: 'AAPL', view: 'up', horizon: '1M', maxRisk: 2000 });");
+    if (TWS && /market data subscription/.test(r.error ?? "")) return "needs an OPRA subscription";
     expect(r.ok, r.error);
     expect(r.candidates.length > 0, "no candidates");
     candidate = r.candidates[0];
@@ -157,12 +183,14 @@ try {
   await screenshot("4-options");
 
   await check("paper-only order guard refuses a ticket over the limit", async () => {
+    if (!candidate) return "no Scout candidate without option prices; covered in demo mode";
     await inPage("return api.trading.setLimits({ enabled: true, maxOrderValue: 1 });");
     const r = await inPage("return api.proposeScoutPick(args[0]);", candidate.id);
     expect(r.ok === false, "ticket was accepted: " + JSON.stringify(r));
     return r.error;
   });
   await check("a ticket within the limits waits for a click and can be declined", async () => {
+    if (!candidate) return "no Scout candidate without option prices; covered in demo mode";
     await inPage("return api.trading.setLimits({ enabled: true, maxOrderValue: 1000000, maxDayValue: 1000000 });");
     const r = await inPage("return api.proposeScoutPick(args[0]);", candidate.id);
     expect(r.ok, r.error);
@@ -180,7 +208,7 @@ try {
     const r = await inPage("return api.assistant.ask('hello');");
     expect(/moved to a new engine/.test(r.error), r.error);
     return r.error;
-  });
+  }, { demoOnly: true });
   await screenshot("5-assistant");
 
   // A made-up key: Anthropic must refuse it, which proves the bundled SDK reaches the API.
@@ -240,7 +268,7 @@ try {
     const after = await inPage("return api.daytrader.get();");
     expect(!after.running, "still running");
     return `${logLines} log lines`;
-  });
+  }, { demoOnly: true });
   await screenshot("6-daytrader");
 
   await goTo("settings.html");
@@ -250,7 +278,7 @@ try {
     await inPage("return api.setAppPrefs({ dailySummary: true });");
   });
   await check("IBKR settings update", async () => {
-    const r = await inPage("return api.updateSettings({ ibkr: { host: '127.0.0.1', port: 7497, clientId: 17 } });");
+    const r = await inPage("const { settings } = await api.getState(); return api.updateSettings({ ibkr: settings.ibkr });");
     return JSON.stringify(r).slice(0, 80);
   });
   await screenshot("7-settings");
@@ -295,7 +323,7 @@ try {
     expect(!d.running, "DayTrader resumed on its own");
     const a = await inPage("return api.assistant.state();");
     expect(a.configured, "key not handed over again from the keychain");
-  });
+  }, { demoOnly: true });
   await check("start at login writes an autostart entry with --hidden, and removes it", async () => {
     // The autostart library always uses ~/.config/autostart, whatever XDG_CONFIG_HOME says.
     const entry = join(homedir(), ".config", "autostart", "Firn AI.desktop");
