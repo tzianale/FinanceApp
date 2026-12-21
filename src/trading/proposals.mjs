@@ -21,11 +21,11 @@ const dayOf = (ms) => new Date(ms).toDateString();
 
 export default class ProposalBook extends EventEmitter {
   /**
-   * @param {{ storage, context: (order) => object, broker: () => object|null, now?: () => number }} options
+   * @param {{ storage, context: (order) => object, broker: () => object|null, now?: () => number, simulated?: boolean }} options
    *   context(order) gives checkOrder's ctx without sentToday; broker() is the
    *   feed that can submitOrder/cancelOrder, or null when not connected.
    */
-  constructor({ storage, context, broker, now = Date.now }) {
+  constructor({ storage, context, broker, now = Date.now, simulated = false }) {
     super();
     this.storage = storage;
     this.context = context;
@@ -36,6 +36,8 @@ export default class ProposalBook extends EventEmitter {
     for (const p of this.list) {
       if (p.status === "proposed") this.#set(p, "expired", "The app was closed");
       if (p.status === "sending") this.#set(p, "failed", "The app was closed while sending; check TWS");
+      // The demo's simulated broker forgets its orders when the app quits; IBKR doesn't.
+      if (simulated && p.status === "working") this.#set(p, "cancelled", "Demo orders end when the app closes");
     }
   }
 

@@ -197,23 +197,27 @@ export default class DemoFeed extends PriceFeed {
    * Simulated paper trading: the order works at once and fills two seconds
    * later if its limit reaches the price, at the price.
    */
-  async submitOrder({ symbol, side, quantity, limitPrice }) {
+  async submitOrder({ symbol, side, quantity, limitPrice, tif }) {
     const orderId = (this.nextOrderId = (this.nextOrderId ?? 100) + 1);
     this.demoOrders ??= new Map();
-    this.demoOrders.set(orderId, { symbol, side, quantity, limitPrice, status: "Submitted" });
+    this.demoOrders.set(orderId, { symbol, side, quantity, limitPrice, tif, status: "Submitted", at: Date.now() });
     setTimeout(() => this.emit("order-status", { orderId, status: "Submitted", filled: 0, avgPrice: 0 }), 300);
-    setTimeout(() => {
-      const order = this.demoOrders.get(orderId);
-      const price = this.#price(symbol);
-      if (!order || order.status !== "Submitted") return;
-      if (side === "buy" ? limitPrice < price : limitPrice > price) return; // keeps working
+    // Like an exchange, a working order fills once the price reaches its limit; checked on every tick.
+    setTimeout(() => this.#matchOrders(), 2000);
+    return orderId;
+  }
+
+  #matchOrders() {
+    for (const [orderId, order] of this.demoOrders ?? []) {
+      if (order.status !== "Submitted" || Date.now() - order.at < 2000) continue;
+      const price = this.#price(order.symbol);
+      if (order.side === "buy" ? order.limitPrice < price : order.limitPrice > price) continue;
       order.status = "Filled";
       this.demoFilled ??= [];
-      this.demoFilled.unshift({ symbol, side, shares: quantity, price, at: Date.now(), commission: 1.0, realizedPnL: null });
-      this.emit("order-status", { orderId, status: "Filled", filled: quantity, avgPrice: price });
+      this.demoFilled.unshift({ symbol: order.symbol, side: order.side, shares: order.quantity, price, at: Date.now(), commission: 1.0, realizedPnL: null });
+      this.emit("order-status", { orderId, status: "Filled", filled: order.quantity, avgPrice: price });
       this.#emitActivity();
-    }, 2000);
-    return orderId;
+    }
   }
 
   async cancelOrder(orderId) {
@@ -237,10 +241,16 @@ export default class DemoFeed extends PriceFeed {
         side: t.side, shares: t.shares, price: t.price, time: t.at ?? this.activityStart - t.hoursAgo * HOUR, fills: 1,
         commission: t.commission, commissionCurrency: currencyOf(t.symbol), realizedPnL: t.realizedPnL,
       })),
-      orders: DEMO_ORDERS.map((o, i) => ({
+      orders: [
+        ...[...(this.demoOrders ?? [])].filter(([, o]) => o.status === "Submitted").map(([orderId, o]) => ({
+          key: `demo-sent-${orderId}`, account: "DEMO", symbol: local(o.symbol), secType: "STK", currency: currencyOf(o.symbol),
+          side: o.side, quantity: o.quantity, filled: 0, type: "LMT", limit: o.limitPrice, stop: null, tif: o.tif, status: "Submitted",
+        })),
+        ...DEMO_ORDERS.map((o, i) => ({
         key: `demo-order-${i}`, account: "DEMO", symbol: local(o.symbol), secType: "STK", currency: currencyOf(o.symbol),
         side: o.side, quantity: o.quantity, filled: 0, type: o.type, limit: o.limit, stop: o.stop, tif: o.tif, status: o.status,
-      })),
+        })),
+      ],
     });
   }
 
@@ -309,5 +319,6 @@ export default class DemoFeed extends PriceFeed {
       this.prices.set(symbol, price);
       this.push({ symbol, price, time: Date.now(), currency: currencyOf(symbol) });
     }
+    this.#matchOrders();
   }
 }

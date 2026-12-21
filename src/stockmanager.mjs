@@ -58,6 +58,7 @@ export default class StockManager extends EventEmitter {
       storage: this.storage,
       context: (order) => this.#tradingContext(order),
       broker: () => (this.feed?.supportsOrders ? this.feed : null),
+      simulated: demo,
     });
     this.proposals.on("change", (change) => this.emit("trading", { ...this.getTrading(), change }));
     this.accountLogSaved = 0;
