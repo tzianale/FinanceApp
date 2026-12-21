@@ -170,7 +170,18 @@
             <input id="alert-below" type="number" step="any" min="0" class="field tabular-nums" />
           </div>
         </div>
-        <p class="text-xs text-slate-600">Leave a field empty to skip it. You get a desktop notification each time the price crosses.</p>
+        <div class="flex flex-col gap-1">
+          <label for="alert-move" class="text-sm font-semibold text-granite-700">Moves more than, either way today</label>
+          <div class="flex items-center gap-2">
+            <input id="alert-move" type="number" step="any" min="0" max="100" class="field w-28 tabular-nums" />
+            <span class="text-granite-700">%</span>
+          </div>
+        </div>
+        <label class="flex cursor-pointer items-center gap-3">
+          <input id="alert-extremes" type="checkbox" class="h-4 w-4" />
+          <span class="text-sm font-semibold text-granite-700">New 52-week high or low</span>
+        </label>
+        <p class="text-xs text-granite-600">Leave a field empty to skip it. You get a desktop notification each time a condition becomes true.</p>
         <p id="alert-error" class="hidden text-sm text-red-700" role="alert"></p>
         <div class="flex items-center justify-between gap-2">
           <button type="button" id="alert-clear" class="btn-danger">Delete alert</button>

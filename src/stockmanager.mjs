@@ -7,6 +7,7 @@ import { SYMBOL_PATTERN, normalizeSymbol } from "./symbol.mjs";
 import { buildPortfolio } from "./portfolio.mjs";
 import { describeOrderType, describeOrderStatus } from "./activity.mjs";
 import { SCANS, DISCOVER_MARKETS } from "./scanner.mjs";
+import { summaryDue, buildSummary, marketOfSymbol, marketOfCurrency, localDay } from "./summary.mjs";
 
 const SCAN_CACHE_MS = 60_000;
 
@@ -22,7 +23,9 @@ const SAVE_INTERVAL_MS = 30000;
  *  - "updated" (stocks: object[])  the watchlist or a price changed
  *  - "status"  (state: string)     connection state of the price feed
  *  - "portfolio" (portfolio)        positions changed, see getPortfolio()
- *  - "alert"   ({ symbol, kind, threshold, price, currency })
+ *  - "alert"   ({ symbol, kind, threshold, price, currency, dayChange })
+ *  - "fill"    (trade)              an order filled since the app connected
+ *  - "summary" ({ title, body })    once a day, after the followed markets close
  */
 export default class StockManager extends EventEmitter {
   /**
@@ -44,6 +47,8 @@ export default class StockManager extends EventEmitter {
     this.accounts = null; // account balances and daily P&L, once the feed sends them
     this.activity = null; // { trades, orders }, once the feed sends them
     this.scanCache = new Map(); // "kind|market" -> { at, rows: Promise }
+    this.knownFills = null; // trade keys seen since connecting; null until the first list
+    this.summaryTimer = setInterval(() => this.#checkSummary(), 60_000);
   }
 
   start() {
@@ -51,6 +56,7 @@ export default class StockManager extends EventEmitter {
   }
 
   stop() {
+    clearInterval(this.summaryTimer);
     this.feed?.close();
     this.#save();
   }
@@ -113,22 +119,27 @@ export default class StockManager extends EventEmitter {
 
   /**
    * @param {string} symbol
-   * @param {{ above?: number|string|null, below?: number|string|null } | null} alert
+   * @param {{ above?, below?, move?: number|string|null, extremes?: boolean } | null} alert
    */
   setAlert(symbol, alert) {
     const stock = this.stocks.find((s) => s.symbol === symbol);
     if (!stock) return { ok: false, error: "That stock isn't on your list." };
-    const { above, below } = alert ?? {};
+    const { above, below, move, extremes } = alert ?? {};
     const parse = (v) => (v === null || v === undefined || String(v).trim() === "" ? null : Number(v));
     const a = parse(above);
     const b = parse(below);
+    const m = parse(move);
     for (const v of [a, b]) {
       if (v !== null && !(Number.isFinite(v) && v > 0)) return { ok: false, error: "Enter prices above zero." };
+    }
+    if (m !== null && !(Number.isFinite(m) && m > 0 && m < 100)) {
+      return { ok: false, error: "Enter a move between 0 and 100 percent." };
     }
     if (a !== null && b !== null && b >= a) {
       return { ok: false, error: "The low price must be below the high price." };
     }
-    stock.setAlert(a === null && b === null ? null : { above: a, below: b });
+    const any = a !== null || b !== null || m !== null || extremes === true;
+    stock.setAlert(any ? { above: a, below: b, move: m, extremes: extremes === true } : null);
     this.#changed();
     return { ok: true };
   }
@@ -237,6 +248,7 @@ export default class StockManager extends EventEmitter {
     this.rawPositions = null;
     this.accounts = null;
     this.activity = null;
+    this.knownFills = null;
     this.historyCache.clear();
     this.scanCache.clear();
     this.emit("portfolio", this.getPortfolio());
@@ -272,6 +284,7 @@ export default class StockManager extends EventEmitter {
     });
     this.feed.on("activity", (activity) => {
       this.activity = activity;
+      this.#noticeFills(activity.trades);
       this.emit("portfolio", this.getPortfolio());
     });
     this.feed.on("portfolio", (positions) => {
@@ -282,13 +295,52 @@ export default class StockManager extends EventEmitter {
     this.emit("updated", this.getStocks());
   }
 
+  /**
+   * New fills since the app connected become "fill" events. The first list
+   * only sets the baseline, so restarting doesn't replay old trades.
+   * Keyed by order and size, so later partial fills report the new total.
+   */
+  #noticeFills(trades) {
+    const keys = trades.map((t) => `${t.key}|${t.shares}`);
+    if (this.knownFills === null) {
+      this.knownFills = new Set(keys);
+      return;
+    }
+    trades.forEach((trade, i) => {
+      if (this.knownFills.has(keys[i])) return;
+      this.knownFills.add(keys[i]);
+      this.emit("fill", trade);
+    });
+  }
+
+  /** Sends the end-of-day summary once, after the last followed market closes. */
+  #checkSummary(now = Date.now()) {
+    if (!this.feed) return;
+    const keys = this.stocks.map((s) => marketOfSymbol(s.symbol));
+    for (const p of this.rawPositions ?? []) {
+      const key = p.secType === "STK" ? marketOfCurrency(p.currency) : null;
+      if (key) keys.push(key);
+    }
+    const hours = {};
+    for (const stock of this.stocks) {
+      const key = marketOfSymbol(stock.symbol);
+      if (!hours[key] && stock.details?.hours) hours[key] = stock.details.hours;
+    }
+    if (!summaryDue(now, keys, hours, this.storage.getValue("lastSummaryDay"))) return;
+    this.storage.setValue("lastSummaryDay", localDay(now));
+    const summary = buildSummary({ stocks: this.getStocks(), accounts: this.accounts ?? [] });
+    if (summary) this.emit("summary", summary);
+  }
+
   #applyTrades(trades) {
     let changed = false;
     for (const trade of trades) {
       const stock = this.stocks.find((s) => s.symbol === trade.symbol);
       if (stock) {
         for (const { kind, threshold } of stock.update(trade)) {
-          this.emit("alert", { symbol: stock.symbol, kind, threshold, price: stock.price, currency: stock.currency });
+          this.emit("alert", {
+            symbol: stock.symbol, kind, threshold, price: stock.price, currency: stock.currency, dayChange: stock.dayChange,
+          });
         }
         changed = true;
       }

@@ -189,11 +189,16 @@ export default class DemoFeed extends PriceFeed {
 
   #emitActivity() {
     if (!this.activityStart) this.activityStart = Date.now();
+    // One made-up fill 45 seconds in, so the fill notification can be seen.
+    if (!this.demoFill && Date.now() - this.activityStart > 45_000) {
+      this.demoFill = { symbol: "SIX:NESN", side: "buy", shares: 15, price: this.#price("SIX:NESN"), hoursAgo: 0, commission: 5.0, realizedPnL: null };
+      this.demoFillTime = Date.now();
+    }
     const local = (symbol) => symbol.replace(/^.*:/, "");
     this.emit("activity", {
-      trades: DEMO_TRADES.map((t, i) => ({
-        key: `demo-trade-${i}`, account: "DEMO", symbol: local(t.symbol), secType: "STK", currency: currencyOf(t.symbol),
-        side: t.side, shares: t.shares, price: t.price, time: this.activityStart - t.hoursAgo * HOUR, fills: 1,
+      trades: [...(this.demoFill ? [{ ...this.demoFill, at: this.demoFillTime }] : []), ...DEMO_TRADES].map((t, i) => ({
+        key: `demo-trade-${t.symbol}-${t.at ?? t.hoursAgo}`, account: "DEMO", symbol: local(t.symbol), secType: "STK", currency: currencyOf(t.symbol),
+        side: t.side, shares: t.shares, price: t.price, time: t.at ?? this.activityStart - t.hoursAgo * HOUR, fills: 1,
         commission: t.commission, commissionCurrency: currencyOf(t.symbol), realizedPnL: t.realizedPnL,
       })),
       orders: DEMO_ORDERS.map((o, i) => ({

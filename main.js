@@ -1,6 +1,7 @@
 import path from "path";
 import { fileURLToPath } from "url";
 import { app, BrowserWindow, ipcMain, Notification, shell } from "electron";
+import { describeFill } from "./src/summary.mjs";
 import squirrelStartup from "electron-squirrel-startup";
 import StockManager from "./src/stockmanager.mjs";
 import AppTray from "./src/tray.mjs";
@@ -125,12 +126,27 @@ function setAppPrefs(changes) {
   return prefs;
 }
 
-function showAlert({ symbol, kind, threshold, price, currency }) {
+function notify({ title, body }) {
+  if (!Notification.isSupported()) return;
+  const notification = new Notification({ title, body });
+  notification.on("click", openWindow);
+  notification.show();
+}
+
+function showAlert({ symbol, kind, threshold, price, currency, dayChange }) {
   if (!Notification.isSupported()) return;
   const money = (v) => `${v.toFixed(2)}${currency ? ` ${currency}` : ""}`;
+  const pct = (v) => `${v >= 0 ? "+" : ""}${v.toFixed(2)}%`;
+  const titles = {
+    above: `${symbol} is above ${money(threshold)}`,
+    below: `${symbol} is below ${money(threshold)}`,
+    move: `${symbol} moved ${dayChange !== null ? pct(dayChange) : `${threshold}%`} today`,
+    high52: `${symbol} hit a 52-week high`,
+    low52: `${symbol} hit a 52-week low`,
+  };
   const notification = new Notification({
-    title: `${symbol} is ${kind} ${money(threshold)}`,
-    body: `Now ${money(price)}.`,
+    title: titles[kind] ?? `${symbol} alert`,
+    body: `Now ${money(price)}${dayChange !== null && kind !== "move" ? `, ${pct(dayChange)} today` : ""}.`,
   });
   notification.on("click", openWindow);
   notification.show();
@@ -173,6 +189,12 @@ if (squirrelStartup || !app.requestSingleInstanceLock()) {
     });
     manager.on("portfolio", (portfolio) => broadcast("portfolio-update", portfolio));
     manager.on("alert", showAlert);
+    manager.on("fill", (trade) => {
+      if (manager.getAppPrefs().notifyFills) notify(describeFill(trade));
+    });
+    manager.on("summary", (summary) => {
+      if (manager.getAppPrefs().dailySummary) notify(summary);
+    });
     registerIpc();
     manager.start();
 

@@ -43,11 +43,18 @@ window.api.getState().then(({ settings }) => fill(settings));
 // App preferences save on change and stay in sync with the tray menu.
 const closeToTray = document.getElementById("close-to-tray");
 const openAtLogin = document.getElementById("open-at-login");
+const notifyFills = document.getElementById("notify-fills");
+const dailySummary = document.getElementById("daily-summary");
 
 function fillAppPrefs(prefs) {
   closeToTray.checked = prefs.closeToTray;
   openAtLogin.checked = prefs.openAtLogin;
+  notifyFills.checked = prefs.notifyFills;
+  dailySummary.checked = prefs.dailySummary;
 }
+
+notifyFills.addEventListener("change", () => window.api.setAppPrefs({ notifyFills: notifyFills.checked }));
+dailySummary.addEventListener("change", () => window.api.setAppPrefs({ dailySummary: dailySummary.checked }));
 
 closeToTray.addEventListener("change", () => window.api.setAppPrefs({ closeToTray: closeToTray.checked }));
 openAtLogin.addEventListener("change", () => window.api.setAppPrefs({ openAtLogin: openAtLogin.checked }));

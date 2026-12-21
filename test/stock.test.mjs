@@ -93,8 +93,8 @@ test("alerts are validated and saved", () => {
   stock.setAlert({ above: -5 });
   assert.equal(stock.alert, null);
   stock.setAlert({ below: "99.5" });
-  assert.deepEqual(stock.toStored().alert, { above: null, below: 99.5 });
-  assert.deepEqual(new Stock("AAPL", { alert: { above: 300 } }).alert, { above: 300, below: null });
+  assert.deepEqual(stock.toStored().alert, { above: null, below: 99.5, move: null, extremes: false });
+  assert.deepEqual(new Stock("AAPL", { alert: { above: 300 } }).alert, { above: 300, below: null, move: null, extremes: false });
 });
 
 import { niceCompanyName } from "../src/symbol.mjs";
@@ -105,4 +105,22 @@ test("company names from IBKR read normally", () => {
   assert.equal(niceCompanyName("UBS GROUP AG-REG"), "UBS Group AG-Reg");
   assert.equal(niceCompanyName("Meta Platforms Inc-Class A"), "Meta Platforms Inc-Class A");
   assert.equal(niceCompanyName(""), null);
+});
+
+test("a day-move alert fires once each way past the threshold", () => {
+  const stock = new Stock("AAPL", { alert: { move: 3 } });
+  stock.setPrevClose(100);
+  assert.deepEqual(stock.update({ price: 102 }), []);
+  assert.deepEqual(stock.update({ price: 96.5 }), [{ kind: "move", threshold: 3 }]);
+  assert.deepEqual(stock.update({ price: 96 }), [], "still past it: no repeat");
+  assert.deepEqual(stock.update({ price: 99 }), []);
+  assert.deepEqual(stock.update({ price: 103.5 }), [{ kind: "move", threshold: 3 }]);
+});
+
+test("52-week high and low alerts use IBKR's range", () => {
+  const stock = new Stock("AAPL", { alert: { extremes: true } });
+  stock.details = { high52: 250, low52: 160 };
+  assert.deepEqual(stock.update({ price: 240 }), []);
+  assert.deepEqual(stock.update({ price: 251 }), [{ kind: "high52", threshold: 250 }]);
+  assert.deepEqual(stock.update({ price: 159 }), [{ kind: "low52", threshold: 160 }]);
 });

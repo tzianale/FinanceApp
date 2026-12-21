@@ -20,14 +20,14 @@ export default class Stock {
     this.sessionStart = null; // first price seen since the app started
     this.history = [];
     this.alert = normalizeAlert(alert);
-    this.fired = { above: false, below: false };
+    this.fired = { above: false, below: false, move: false, high52: false, low52: false };
     this.details = null; // bid/ask, day and 52-week range, dividends
   }
 
   /**
    * Records a new price from a feed.
    * @param {{ price: number, time?: number, currency?: string, delayed?: boolean, isClose?: boolean }} trade
-   * @returns {{ kind: "above"|"below", threshold: number }[]} alerts that fired
+   * @returns {{ kind: "above"|"below"|"move"|"high52"|"low52", threshold: number }[]} alerts that fired
    */
   update({ price, time = Date.now(), currency, delayed = false, isClose = false }) {
     if (this.sessionStart === null || (this.isClose && !isClose)) this.sessionStart = price;
@@ -58,7 +58,7 @@ export default class Stock {
    */
   setAlert(alert) {
     this.alert = normalizeAlert(alert);
-    this.fired = { above: false, below: false };
+    this.fired = { above: false, below: false, move: false, high52: false, low52: false };
   }
 
   /** Percent change against the previous close, or null if unknown. */
@@ -75,11 +75,16 @@ export default class Stock {
 
   #checkAlerts() {
     if (!this.alert) return [];
+    // Each condition fires when it becomes true, and again only after it was false.
+    const checks = [];
+    const { above, below, move, extremes } = this.alert;
+    if (above !== null) checks.push(["above", above, this.price >= above]);
+    if (below !== null) checks.push(["below", below, this.price <= below]);
+    if (move !== null && this.dayChange !== null) checks.push(["move", move, Math.abs(this.dayChange) >= move]);
+    if (extremes && this.details?.high52) checks.push(["high52", this.details.high52, this.price >= this.details.high52]);
+    if (extremes && this.details?.low52) checks.push(["low52", this.details.low52, this.price <= this.details.low52]);
     const fired = [];
-    for (const kind of ["above", "below"]) {
-      const threshold = this.alert[kind];
-      if (threshold === null) continue;
-      const hit = kind === "above" ? this.price >= threshold : this.price <= threshold;
+    for (const [kind, threshold, hit] of checks) {
       if (hit && !this.fired[kind]) fired.push({ kind, threshold });
       this.fired[kind] = hit;
     }
@@ -117,12 +122,19 @@ export default class Stock {
   }
 }
 
+/**
+ * An alert: price above and/or below, a day move of at least `move` percent
+ * either way, and/or `extremes` for a new 52-week high or low.
+ */
 function normalizeAlert(alert) {
   if (!alert) return null;
   const clean = (v) => (v === null || v === undefined || v === "" ? null : Number(v));
   const above = clean(alert.above);
   const below = clean(alert.below);
+  const move = clean(alert.move);
+  const extremes = alert.extremes === true;
   const valid = (v) => v === null || (Number.isFinite(v) && v > 0);
-  if (!valid(above) || !valid(below) || (above === null && below === null)) return null;
-  return { above, below };
+  if (!valid(above) || !valid(below) || !valid(move)) return null;
+  if (above === null && below === null && move === null && !extremes) return null;
+  return { above, below, move, extremes };
 }

@@ -149,6 +149,8 @@ function fillCard(card, stock) {
     const parts = [];
     if (stock.alert.above !== null) parts.push(`above ${priceFormat.format(stock.alert.above)}`);
     if (stock.alert.below !== null) parts.push(`below ${priceFormat.format(stock.alert.below)}`);
+    if (stock.alert.move !== null && stock.alert.move !== undefined) parts.push(`moving ±${stock.alert.move}%`);
+    if (stock.alert.extremes) parts.push("at a 52-week high or low");
     line.textContent = `Alert ${parts.join(" or ")}`;
   }
 }
@@ -164,6 +166,8 @@ const alertEls = {
   error: document.getElementById("alert-error"),
   clear: document.getElementById("alert-clear"),
   cancel: document.getElementById("alert-cancel"),
+  move: document.getElementById("alert-move"),
+  extremes: document.getElementById("alert-extremes"),
 };
 let alertSymbol = null;
 
@@ -174,6 +178,8 @@ function openAlertDialog(stock) {
     stock.price !== null ? `Now ${priceFormat.format(stock.price)} ${stock.currency ?? ""}`.trim() : "No price yet.";
   alertEls.above.value = stock.alert?.above ?? "";
   alertEls.below.value = stock.alert?.below ?? "";
+  alertEls.move.value = stock.alert?.move ?? "";
+  alertEls.extremes.checked = Boolean(stock.alert?.extremes);
   alertEls.clear.classList.toggle("hidden", !stock.alert);
   alertEls.error.classList.add("hidden");
   alertEls.dialog.showModal();
@@ -198,7 +204,12 @@ async function saveAlert(alert) {
 
 alertEls.form.addEventListener("submit", (event) => {
   event.preventDefault();
-  saveAlert({ above: alertEls.above.value, below: alertEls.below.value });
+  saveAlert({
+    above: alertEls.above.value,
+    below: alertEls.below.value,
+    move: alertEls.move.value,
+    extremes: alertEls.extremes.checked,
+  });
 });
 alertEls.clear.addEventListener("click", () => saveAlert(null));
 alertEls.cancel.addEventListener("click", closeAlertDialog);

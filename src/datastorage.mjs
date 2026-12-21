@@ -6,7 +6,10 @@ export const DEFAULT_IBKR = { host: "127.0.0.1", port: 7497, clientId: 17 };
 
 // closeToTray: closing the window keeps the app (and alerts) running in the tray.
 // trayHintShown: whether the "still running in the tray" notice was shown once.
-export const DEFAULT_APP_PREFS = { closeToTray: true, openAtLogin: false, trayHintShown: false };
+// notifyFills: a notification when an order fills. dailySummary: one after the markets close.
+export const DEFAULT_APP_PREFS = {
+  closeToTray: true, openAtLogin: false, trayHintShown: false, notifyFills: true, dailySummary: true,
+};
 
 /**
  * Persists the watchlist, the IBKR connection settings and app preferences.
@@ -63,6 +66,15 @@ export default class DataStorage {
     }
     this.store.set("appPrefs", next);
     return next;
+  }
+
+  /** Small values the app keeps for itself, like the day the last summary went out. */
+  getValue(key, fallback = null) {
+    return this.store.get(`values.${key}`, fallback);
+  }
+
+  setValue(key, value) {
+    this.store.set(`values.${key}`, value);
   }
 
   /** Moves data saved by version 1.0 into the current layout. */
