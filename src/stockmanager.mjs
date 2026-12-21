@@ -6,6 +6,9 @@ import Stock from "./stock.mjs";
 import { SYMBOL_PATTERN, normalizeSymbol } from "./symbol.mjs";
 import { buildPortfolio, allocation } from "./portfolio.mjs";
 import { recordValue, totalAccountValue, demoAccountLog } from "./accountlog.mjs";
+import ProposalBook from "./trading/proposals.mjs";
+import { normalizeLimits, isPaperAccount } from "./trading/guard.mjs";
+import { toIbkrContract } from "./symbol.mjs";
 import { describeOrderType, describeOrderStatus } from "./activity.mjs";
 import { SCANS, DISCOVER_MARKETS } from "./scanner.mjs";
 import { summaryDue, buildSummary, marketOfSymbol, marketOfCurrency, localDay } from "./summary.mjs";
@@ -27,6 +30,7 @@ const SAVE_INTERVAL_MS = 30000;
  *  - "alert"   ({ symbol, kind, threshold, price, currency, dayChange })
  *  - "fill"    (trade)              an order filled since the app connected
  *  - "summary" ({ title, body })    once a day, after the followed markets close
+ *  - "trading" (state)              order proposals or limits changed, see getTrading()
  */
 export default class StockManager extends EventEmitter {
   /**
@@ -50,6 +54,12 @@ export default class StockManager extends EventEmitter {
     this.scanCache = new Map(); // "kind|market" -> { at, rows: Promise }
     this.knownFills = null; // trade keys seen since connecting; null until the first list
     this.accountLog = this.storage.getValue("accountLog", { currency: null, entries: [] });
+    this.proposals = new ProposalBook({
+      storage: this.storage,
+      context: (order) => this.#tradingContext(order),
+      broker: () => (this.feed?.supportsOrders ? this.feed : null),
+    });
+    this.proposals.on("change", (change) => this.emit("trading", { ...this.getTrading(), change }));
     this.accountLogSaved = 0;
     this.summaryTimer = setInterval(() => this.#checkSummary(), 60_000);
   }
@@ -292,6 +302,8 @@ export default class StockManager extends EventEmitter {
       this.#recordAccountValue(accounts);
       if (this.rawPositions !== null) this.emit("portfolio", this.getPortfolio());
     });
+    this.feed.on("order-status", (s) => this.proposals.update(s));
+    this.feed.on("order-error", (e) => this.proposals.fail(e));
     this.feed.on("activity", (activity) => {
       this.activity = activity;
       this.#noticeFills(activity.trades);
@@ -321,6 +333,81 @@ export default class StockManager extends EventEmitter {
       this.knownFills.add(keys[i]);
       this.emit("fill", trade);
     });
+  }
+
+  /** The account orders go to: the only one, or the only paper account among several. */
+  #tradingAccount() {
+    const accounts = (this.accounts ?? []).filter((a) => a.id);
+    if (accounts.length <= 1) return accounts[0] ?? null;
+    const paper = accounts.filter((a) => isPaperAccount(a.id));
+    return paper.length === 1 ? paper[0] : accounts[0];
+  }
+
+  /** Positions in the same stock as an app symbol, in one account. */
+  #positionsOf(symbol, accountId) {
+    const contract = toIbkrContract(symbol);
+    if (!contract) return [];
+    return (this.rawPositions ?? []).filter(
+      (p) => p.account === accountId && p.secType === "STK" && p.currency === contract.currency && p.symbol.replace(" ", ".") === contract.symbol.replace(" ", ".")
+    );
+  }
+
+  /** What the guard needs to judge an order; see checkOrder() in trading/guard.mjs. */
+  #tradingContext(order) {
+    const account = this.#tradingAccount();
+    const stock = this.stocks.find((s) => s.symbol === order.symbol);
+    const positions = account ? this.#positionsOf(order.symbol, account.id) : [];
+    let price = null;
+    if (stock?.price) price = { value: stock.price, currency: stock.currency, updatedAt: stock.updatedAt };
+    else if (positions[0]?.price) price = { value: positions[0].price, currency: positions[0].currency, updatedAt: Date.now() };
+    return {
+      limits: this.getTradingLimits(),
+      account: account ? { id: account.id, currency: account.currency, rates: account.rates ?? {} } : null,
+      price,
+      held: positions.reduce((sum, p) => sum + p.quantity, 0),
+      allowed: Boolean(stock) || positions.length > 0,
+    };
+  }
+
+  getTradingLimits() {
+    return normalizeLimits(this.storage.getValue("tradingLimits", {}));
+  }
+
+  setTradingLimits(changes) {
+    const limits = normalizeLimits(changes, this.getTradingLimits());
+    this.storage.setValue("tradingLimits", limits);
+    this.emit("trading", this.getTrading());
+    return this.getTrading();
+  }
+
+  getTrading() {
+    const account = this.#tradingAccount();
+    return {
+      supported: Boolean(this.feed?.supportsOrders),
+      demo: this.demo,
+      limits: this.getTradingLimits(),
+      account: account ? { id: account.id, currency: account.currency, paper: isPaperAccount(account.id) } : null,
+      sentToday: this.proposals.sentToday(),
+      proposals: this.proposals.all(),
+    };
+  }
+
+  /** A source (Claude, later the user's bots) proposes an order. Nothing is sent. */
+  proposeOrder(source, input) {
+    return this.proposals.propose(source, input);
+  }
+
+  /** The user confirmed a ticket. */
+  confirmProposal(id) {
+    return this.proposals.confirm(String(id));
+  }
+
+  declineProposal(id) {
+    return this.proposals.decline(String(id));
+  }
+
+  cancelProposal(id) {
+    return this.proposals.cancel(String(id));
   }
 
   /** Keeps one account value per day; written to disk at most every 10 minutes. */

@@ -14,6 +14,8 @@ const els = {
 };
 
 let busy = false;
+let trading = null; // order proposals, for the tickets under answers
+const actions = ticketActions(() => trading);
 let current = null; // { reply, node } of the answer being streamed
 let pendingFrame = 0;
 
@@ -43,12 +45,22 @@ function replyNode() {
   body.className = "md";
   const note = document.createElement("p");
   note.className = "hidden text-sm";
-  article.append(label, steps, body, note);
+  const tickets = document.createElement("div");
+  tickets.className = "flex flex-col gap-3 pt-1";
+  article.append(label, steps, body, note, tickets);
   return article;
 }
 
+/** Tickets for the orders this answer proposed, drawn from the app's own data. */
+function fillTickets(container, ids = []) {
+  container.dataset.proposals = ids.join(",");
+  const list = ids.map((id) => trading?.proposals.find((p) => p.id === id)).filter(Boolean);
+  container.replaceChildren(...list.map((p) => ticketCard(p, actions)));
+}
+
 function fillReply(node, reply, live) {
-  const [label, steps, body, note] = node.children;
+  const [label, steps, body, note, tickets] = node.children;
+  fillTickets(tickets, reply.proposals);
   label.firstChild.className = `lamp ${live ? "lamp-live" : "lamp-off"}`;
   steps.replaceChildren(
     ...reply.tools.map((t) => {
@@ -174,7 +186,16 @@ for (const button of document.querySelectorAll(".suggestion")) {
   button.addEventListener("click", () => ask(button.textContent));
 }
 
-window.api.assistant.state().then(renderState);
+window.api.trading.onUpdate((state) => {
+  trading = state;
+  for (const container of document.querySelectorAll("[data-proposals]")) {
+    fillTickets(container, container.dataset.proposals ? container.dataset.proposals.split(",") : []);
+  }
+});
+window.api.trading.get().then((state) => {
+  trading = state;
+  return window.api.assistant.state();
+}).then(renderState);
 const statusEl = document.getElementById("status");
 window.api.onStatus((s) => paintStatus(statusEl, s));
 window.api.getState().then(({ status }) => paintStatus(statusEl, status));

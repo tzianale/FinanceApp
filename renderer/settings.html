@@ -70,7 +70,7 @@
               <li>Log in to TWS or IB Gateway and leave it running.</li>
               <li>In Global Configuration, go to API, then Settings.</li>
               <li>Turn on <span class="font-semibold">Enable ActiveX and Socket Clients</span>.</li>
-              <li>Turn on <span class="font-semibold">Read-Only API</span>. This app only reads prices.</li>
+              <li>Turn on <span class="font-semibold">Read-Only API</span>, unless you want to send paper order tickets (see Trading below).</li>
             </ol>
             <p class="mt-2">Without a market data subscription, IBKR sends prices 15 minutes late; the app marks them as delayed.</p>
           </div>
@@ -105,6 +105,47 @@
           <select id="claude-model" class="field sm:w-64"></select>
           <p class="text-xs text-granite-600">Opus answers best; Sonnet and Haiku are faster and cost less.</p>
         </div>
+      </section>
+
+      <section id="trading" class="panel mt-6 flex flex-col gap-4" aria-labelledby="trading-title">
+        <h2 id="trading-title" class="font-display text-xl font-semibold text-granite-900">Trading</h2>
+        <p class="text-sm leading-relaxed text-granite-700">
+          The Assistant can draft order tickets. Each one is checked against the limits below and
+          sent only when you click Send. Paper accounts only, limit orders only, no short selling, and
+          only stocks on your watchlist or in your portfolio. To send orders, turn off
+          <span class="font-semibold">Read-Only API</span> in TWS.
+        </p>
+        <form id="limits-form" class="flex flex-col gap-4">
+          <label class="flex cursor-pointer items-start gap-3">
+            <input id="trading-enabled" type="checkbox" class="mt-1 h-4 w-4 accent-brand" />
+            <span>
+              <span class="block font-semibold text-granite-800">Allow order tickets</span>
+              <span class="block text-sm text-granite-600">Turning this off stops new tickets and blocks sending the open ones.</span>
+            </span>
+          </label>
+          <div class="grid gap-4 sm:grid-cols-3">
+            <div class="flex flex-col gap-1">
+              <label for="max-order" class="text-sm font-semibold text-granite-700">Max per order</label>
+              <input id="max-order" type="number" min="1" step="any" class="field tabular-nums" />
+            </div>
+            <div class="flex flex-col gap-1">
+              <label for="max-day" class="text-sm font-semibold text-granite-700">Max per day</label>
+              <input id="max-day" type="number" min="1" step="any" class="field tabular-nums" />
+            </div>
+            <div class="flex flex-col gap-1">
+              <label for="max-gap" class="text-sm font-semibold text-granite-700">Limit price within</label>
+              <div class="flex items-center gap-2">
+                <input id="max-gap" type="number" min="0.1" max="20" step="any" class="field tabular-nums" />
+                <span class="text-granite-700">%</span>
+              </div>
+            </div>
+          </div>
+          <p id="limits-currency" class="-mt-2 text-xs text-granite-600"></p>
+          <div class="flex items-center gap-4">
+            <button type="submit" class="btn">Save limits</button>
+            <p id="limits-state" class="text-sm text-granite-600" role="status"></p>
+          </div>
+        </form>
       </section>
 
       <section class="panel mt-6 flex flex-col gap-3" aria-labelledby="app-title">

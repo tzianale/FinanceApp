@@ -98,6 +98,15 @@
       </div>
       <p class="mt-3 text-xs text-granite-600">Positions come from your IBKR account; prices refresh every few seconds.</p>
 
+      <section id="tickets-section" class="mt-10 hidden" aria-labelledby="tickets-title">
+        <div class="mb-3 flex flex-wrap items-baseline justify-between gap-x-4">
+          <h2 id="tickets-title" class="font-display text-xl font-semibold text-granite-900">Order tickets</h2>
+          <p id="tickets-note" class="text-xs text-granite-600"></p>
+        </div>
+        <p id="tickets-empty" class="panel hidden text-granite-600"></p>
+        <div id="tickets" class="flex flex-col gap-3"></div>
+      </section>
+
       <section id="orders-section" class="mt-10 hidden" aria-labelledby="orders-title">
         <div class="mb-3 flex flex-wrap items-baseline justify-between gap-x-4">
           <h2 id="orders-title" class="font-display text-xl font-semibold text-granite-900">Open orders</h2>
@@ -158,6 +167,7 @@
     <script src="status.js"></script>
     <script src="chartmath.js"></script>
     <script src="accountchart.js"></script>
+    <script src="tickets.js"></script>
     <script src="portfolio.js"></script>
   </body>
 </html>

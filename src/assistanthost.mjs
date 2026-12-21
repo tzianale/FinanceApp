@@ -90,7 +90,7 @@ export default class AssistantHost {
     if (!text) return { ok: false, error: "Type a question." };
 
     this.transcript.push({ role: "user", text, tools: [] });
-    const reply = { role: "assistant", text: "", tools: [] };
+    const reply = { role: "assistant", text: "", tools: [], proposals: [] };
     this.transcript.push(reply);
     let turnStart = 0;
     assistant.ask(text, (event) => {
@@ -101,6 +101,8 @@ export default class AssistantHost {
         reply.text += event.delta;
       } else if (event.type === "retry") {
         reply.text = reply.text.slice(0, turnStart);
+      } else if (event.type === "proposal") {
+        reply.proposals.push(event.id);
       } else if (event.type === "tool") {
         reply.tools.push(event.label);
       } else if (event.type === "error") {

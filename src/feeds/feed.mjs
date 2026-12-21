@@ -69,6 +69,25 @@ export default class PriceFeed extends EventEmitter {
     return Promise.reject(new Error("This price source has no market scanner."));
   }
 
+  /**
+   * Whether submitOrder() works. Feeds that take orders emit
+   * "order-status" ({ orderId, status, filled, avgPrice }) and
+   * "order-error" ({ orderId, message }) for orders they sent.
+   * Only ProposalBook.confirm() calls submitOrder, after the user clicks Send.
+   */
+  get supportsOrders() {
+    return false;
+  }
+
+  /** @returns {Promise<number>} the broker's order id */
+  submitOrder() {
+    return Promise.reject(new Error("This price source can't take orders."));
+  }
+
+  cancelOrder() {
+    return Promise.reject(new Error("This price source can't take orders."));
+  }
+
   /** Recent trades and open orders ("activity" events). */
   get supportsActivity() {
     return false;

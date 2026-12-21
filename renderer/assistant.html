@@ -44,7 +44,8 @@
         <h2 id="setup-title" class="font-display text-xl font-semibold text-granite-900">Ask Claude about your money</h2>
         <p class="mt-2 max-w-prose text-granite-700">
           Claude can read your watchlist, positions, orders, trades and price history to answer
-          questions like “How concentrated is my portfolio?” It can't trade.
+          questions like “How concentrated is my portfolio?” It can draft order tickets for a paper
+          account, which only you can send.
         </p>
         <p class="mt-2 max-w-prose text-granite-700">You need an Anthropic API key; usage is billed to your Anthropic account.</p>
         <a href="settings.html#claude" class="btn mt-5 inline-block">Add API key</a>
@@ -53,7 +54,8 @@
       <div id="suggestions" class="hidden pb-6">
         <p class="mb-5 max-w-prose text-granite-700">
           Claude reads your watchlist and IBKR account to answer, and can compare, explain and spot
-          risks. It can't place or change orders.
+          risks. Ask it for a trade and it drafts an order ticket; only you can send it, and only to
+          a paper account.
         </p>
         <p class="figure-label mb-3">Try asking</p>
         <div class="grid gap-3 sm:grid-cols-2">
@@ -89,6 +91,7 @@
 
     <script src="status.js"></script>
     <script src="markdown.js"></script>
+    <script src="tickets.js"></script>
     <script src="assistant.js"></script>
   </body>
 </html>

@@ -186,6 +186,12 @@ function registerIpc() {
   ipcMain.handle("set-alert", (_event, symbol, alert) => manager.setAlert(symbol, alert));
   ipcMain.handle("get-history", (_event, symbol, range) => manager.getHistory(symbol, range));
   ipcMain.handle("search-symbols", (_event, query) => manager.searchSymbols(query));
+  ipcMain.handle("get-trading", () => manager.getTrading());
+  ipcMain.handle("set-trading-limits", (_event, changes) => manager.setTradingLimits(changes));
+  // Only the window's Send button reaches this; the assistant has no path to it.
+  ipcMain.handle("confirm-proposal", (_event, id) => manager.confirmProposal(id));
+  ipcMain.handle("decline-proposal", (_event, id) => manager.declineProposal(id));
+  ipcMain.handle("cancel-proposal", (_event, id) => manager.cancelProposal(id));
   ipcMain.handle("assistant-state", () => assistant.state());
   ipcMain.handle("assistant-ask", (_event, question) => assistant.ask(question));
   ipcMain.handle("assistant-stop", () => assistant.stop());
@@ -215,6 +221,14 @@ if (squirrelStartup || !app.requestSingleInstanceLock()) {
     manager.on("alert", showAlert);
     manager.on("fill", (trade) => {
       if (manager.getAppPrefs().notifyFills) notify(describeFill(trade));
+    });
+    manager.on("trading", (state) => {
+      broadcast("trading-update", state);
+      const p = state.change?.proposal;
+      // A new ticket while the window is hidden: say so, and open it on click.
+      if (state.change?.what === "proposed" && p && !BrowserWindow.getFocusedWindow()) {
+        notify({ title: `Order ticket to review: ${p.side === "sell" ? "Sell" : "Buy"} ${p.quantity} ${p.symbol}`, body: `Proposed by ${p.source.name}. Nothing is sent until you confirm.` });
+      }
     });
     manager.on("summary", (summary) => {
       if (manager.getAppPrefs().dailySummary) notify(summary);

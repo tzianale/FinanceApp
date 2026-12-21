@@ -9,6 +9,14 @@ contextBridge.exposeInMainWorld("api", {
   onStatus: (callback) => ipcRenderer.on("status", (_event, state) => callback(state)),
   getPortfolio: () => ipcRenderer.invoke("get-portfolio"),
   exportCsv: (kind) => ipcRenderer.invoke("export-csv", kind),
+  trading: {
+    get: () => ipcRenderer.invoke("get-trading"),
+    setLimits: (changes) => ipcRenderer.invoke("set-trading-limits", changes),
+    confirm: (id) => ipcRenderer.invoke("confirm-proposal", id),
+    decline: (id) => ipcRenderer.invoke("decline-proposal", id),
+    cancel: (id) => ipcRenderer.invoke("cancel-proposal", id),
+    onUpdate: (callback) => ipcRenderer.on("trading-update", (_event, state) => callback(state)),
+  },
   assistant: {
     state: () => ipcRenderer.invoke("assistant-state"),
     ask: (question) => ipcRenderer.invoke("assistant-ask", question),

@@ -1,8 +1,9 @@
 /**
  * The in-app assistant: Claude answers questions about the watchlist and the
  * IBKR account through read-only tools. It runs in the main process; the
- * window only sees text and progress events. Nothing here can place, change
- * or cancel an order.
+ * window only sees text and progress events. Claude can propose an order
+ * (propose_order), but nothing here can send one: only the user's click on
+ * the ticket does, through ProposalBook.confirm().
  */
 import Anthropic from "@anthropic-ai/sdk";
 import { RANGE_IDS } from "./history.mjs";
@@ -25,8 +26,11 @@ const SYSTEM = `You are the assistant inside Finance App, a desktop app that sho
 How to work:
 - Look data up with the tools rather than guessing; numbers change by the second. Say which figures are delayed or closing prices when the data marks them so.
 - Amounts keep their currency. Don't add amounts in different currencies unless the data gives a rate or a base-currency total.
-- You can't trade. If asked to buy, sell, change or cancel an order, say the app is read-only and that orders are placed in TWS or IBKR's own apps.
-- You can explain, compare and point out risks such as concentration, but don't tell the user to buy or sell a particular security. Make clear that it isn't financial advice when a question asks what to do with their money.
+- You can't send orders. You can propose one with propose_order when the user asks you to buy or sell something; the app then shows the user an order ticket, checks it against their limits, and only the user can send it. Trading is on a paper account only.
+- Propose an order only when the user asked for a trade. One proposal per request unless they asked for several. Use a limit price close to the current price, and say in the reason why the order fits what the user asked.
+- After proposing, tell the user to review the ticket and click Send if it's right. Never say an order was placed, filled or cancelled unless get_order_proposals shows it.
+- If a proposal is refused by the checks, explain which check failed; don't try to get around a limit.
+- You can explain, compare and point out risks such as concentration, but don't push the user to buy or sell. Make clear that it isn't financial advice when a question asks what to do with their money.
 - Write for a desktop chat panel: short paragraphs, plain words, tables only when comparing several stocks. No headings for short answers.`;
 
 const noInput = { type: "object", properties: {}, required: [], additionalProperties: false };
@@ -96,6 +100,29 @@ export const TOOLS = [
       additionalProperties: false,
     },
   },
+  {
+    name: "propose_order",
+    description:
+      "Propose a limit order for the user to review. Nothing is sent: the app shows a ticket, checks it (paper account, the user's value limits, price near the market, no short selling, stock on the watchlist or in the portfolio) and the user decides. Returns the proposal or the checks that failed.",
+    input_schema: {
+      type: "object",
+      properties: {
+        symbol: { type: "string", description: 'Symbol as on the watchlist, e.g. "AAPL" or "SIX:NESN".' },
+        side: { type: "string", enum: ["buy", "sell"] },
+        quantity: { type: "integer", description: "Whole number of shares." },
+        limit_price: { type: "number", description: "Limit price in the stock's currency." },
+        time_in_force: { type: "string", enum: ["DAY", "GTC"], description: "DAY ends at the close; GTC stays until filled or cancelled." },
+        reason: { type: "string", description: "One or two sentences on why this order matches what the user asked." },
+      },
+      required: ["symbol", "side", "quantity", "limit_price", "time_in_force", "reason"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "get_order_proposals",
+    description: "Recent order proposals and what happened to them: waiting for the user, declined, expired, working, filled, cancelled or failed. Also the user's trading limits.",
+    input_schema: noInput,
+  },
 // Inputs stream as they're written; checkInput validates them before a tool runs.
 ].map((tool) => ({ ...tool, eager_input_streaming: true }));
 
@@ -109,7 +136,10 @@ export function checkInput(name, input) {
   for (const [key, value] of Object.entries(input)) {
     const prop = properties[key];
     if (!prop) return `Unknown field ${key}.`;
-    if (typeof value !== "string") return `${key} must be a string.`;
+    const type = prop.type ?? "string";
+    if (type === "integer" ? !Number.isInteger(value) : type === "number" ? !Number.isFinite(value) : typeof value !== type) {
+      return `${key} must be ${type === "integer" ? "a whole number" : `a ${type}`}.`;
+    }
     if (prop.enum && !prop.enum.includes(value)) return `${key} must be one of ${prop.enum.join(", ")}.`;
   }
   return null;
@@ -215,6 +245,33 @@ export async function runTool(name, input, manager) {
       const result = await manager.scanMarket(input.list, input.market);
       return result.ok ? { scannedAt: iso(result.at), results: result.results } : { error: result.error };
     }
+    case "propose_order": {
+      const result = manager.proposeOrder(
+        { kind: "assistant", name: "Claude" },
+        { symbol: input.symbol, side: input.side, quantity: input.quantity, limitPrice: input.limit_price, tif: input.time_in_force, reason: input.reason }
+      );
+      if (!result.ok) return { error: result.error, failedChecks: result.problems ?? [] };
+      const p = result.proposal;
+      return {
+        proposalId: p.id,
+        status: "Waiting for the user. Nothing has been sent; the user must review the ticket and click Send.",
+        order: { symbol: p.symbol, side: p.side, quantity: p.quantity, limitPrice: p.limitPrice, timeInForce: p.tif, currency: p.currency, value: round(p.value, 2) },
+        expiresInMinutes: 15,
+      };
+    }
+    case "get_order_proposals": {
+      const t = manager.getTrading();
+      return {
+        account: t.account,
+        limits: t.limits,
+        sentTodayInBaseCurrency: round(t.sentToday, 2),
+        proposals: t.proposals.slice(0, 15).map((p) => ({
+          id: p.id, symbol: p.symbol, side: p.side, quantity: p.quantity, limitPrice: p.limitPrice, timeInForce: p.tif,
+          status: p.status, filled: p.filled, averageFillPrice: p.avgPrice, proposedAt: iso(p.createdAt), proposedBy: p.source.name,
+          lastNote: p.history.at(-1)?.note ?? null,
+        })),
+      };
+    }
     default:
       return { error: `Unknown tool ${name}.` };
   }
@@ -229,6 +286,8 @@ export const TOOL_LABELS = {
   get_price_history: "Loading price history",
   search_symbols: "Searching IBKR",
   scan_market: "Scanning the market",
+  propose_order: "Preparing an order ticket",
+  get_order_proposals: "Checking order tickets",
 };
 
 /** A user-facing sentence for an error from the API or the network. */
@@ -354,6 +413,7 @@ export class Assistant {
           if (problem) return { type: "tool_result", tool_use_id: use.id, is_error: true, content: problem };
           try {
             const result = await runTool(use.name, use.input, this.manager);
+            if (use.name === "propose_order" && result?.proposalId) onEvent({ type: "proposal", id: result.proposalId });
             return { type: "tool_result", tool_use_id: use.id, is_error: Boolean(result?.error), content: JSON.stringify(result) };
           } catch (error) {
             return { type: "tool_result", tool_use_id: use.id, is_error: true, content: error.message };

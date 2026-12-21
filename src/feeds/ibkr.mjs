@@ -62,6 +62,17 @@ const CLOSE_TICKS = new Set([TickType.CLOSE, TickType.DELAYED_CLOSE]);
 const DELAYED_TICKS = new Set([TickType.DELAYED_LAST, TickType.DELAYED_CLOSE]);
 
 // TWS API message codes, see interactivebrokers.github.io/tws-api/message_codes.html
+// Order messages that aren't failures, e.g. 399 "order will be placed when the market opens".
+const ORDER_NOTICES = new Set([399, 2109, 10349]);
+
+function orderErrorText(code, error) {
+  const text = String(error?.message ?? error ?? "");
+  if (/read.?only/i.test(text)) return "TWS is in Read-Only API mode. Turn it off under API settings to send orders.";
+  if (code === 201) return `IBKR rejected the order: ${text.replace(/^Order rejected - reason:\s*/i, "")}`;
+  if (code === 202) return "The order was cancelled.";
+  return text ? `IBKR: ${text}` : `IBKR error ${code}`;
+}
+
 const CODES = {
   CONNECT_FAIL: 502,
   NOT_CONNECTED: 504,
@@ -94,6 +105,8 @@ export default class IbkrFeed extends PriceFeed {
     this.reqIds = new Map(); // symbol -> reqId
     this.symbolsByReq = new Map(); // reqId -> symbol
     this.hasLast = new Set(); // symbols that have had a real trade price
+    this.placedOrders = new Set(); // ids of orders this app sent; kept across reconnects
+    this.nextOrderId = null;
     this.positions = new Map(); // "account|conId" -> raw position
     this.positionsByReq = new Map(); // reqId -> "account|conId"
     this.nextPositionReqId = POSITION_REQ_BASE;
@@ -218,8 +231,11 @@ export default class IbkrFeed extends PriceFeed {
     const ib = new this.Api({ host: this.host, port: this.port });
     this.ib = ib;
 
-    ib.on(EventName.nextValidId, () => {
-      if (this.ib !== ib || this.ready) return;
+    ib.on(EventName.nextValidId, (orderId) => {
+      if (this.ib !== ib) return;
+      // TWS sends the next free order id on connect and after reqIds().
+      if (Number.isInteger(orderId)) this.nextOrderId = Math.max(this.nextOrderId ?? 0, orderId);
+      if (this.ready) return;
       this.ready = true;
       this.resetBackoff();
       this.setStatus("live");
@@ -329,6 +345,9 @@ export default class IbkrFeed extends PriceFeed {
 
     ib.on(EventName.orderStatus, (orderId, status, filled, remaining, avgFillPrice, permId) => {
       if (this.ib !== ib) return;
+      if (this.placedOrders.has(orderId)) {
+        this.emit("order-status", { orderId, status, filled: Number(filled), avgPrice: Number(avgFillPrice) });
+      }
       const key = permId ? `perm:${permId}` : `order:${orderId}`;
       const order = this.orders.get(key);
       if (!order) return;
@@ -457,6 +476,42 @@ export default class IbkrFeed extends PriceFeed {
   close() {
     super.close();
     this.#teardown();
+  }
+
+  get supportsOrders() {
+    return true;
+  }
+
+  /**
+   * Sends one limit order. Only ever called from ProposalBook.confirm(),
+   * after the user clicked Send on a ticket that passed every check.
+   * @returns {Promise<number>} the order id
+   */
+  async submitOrder({ symbol, side, quantity, limitPrice, tif, account, ref }) {
+    if (!this.ready || !Number.isInteger(this.nextOrderId)) throw new Error("Not connected to TWS.");
+    const contract = toIbkrContract(symbol);
+    if (!contract) throw new Error("IBKR feed doesn't know this market.");
+    const orderId = this.nextOrderId++;
+    this.placedOrders.add(orderId);
+    this.ib.placeOrder(orderId, contract, {
+      action: side === "sell" ? "SELL" : "BUY",
+      orderType: "LMT",
+      totalQuantity: quantity,
+      lmtPrice: limitPrice,
+      tif,
+      account,
+      orderRef: ref,
+      outsideRth: false,
+      transmit: true,
+    });
+    return orderId;
+  }
+
+  /** Cancels an order this app sent; other orders are left alone. */
+  async cancelOrder(orderId) {
+    if (!this.ready) throw new Error("Not connected to TWS.");
+    if (!this.placedOrders.has(orderId)) throw new Error("This app didn't send that order.");
+    this.ib.cancelOrder(orderId);
   }
 
   #request(symbol) {
@@ -768,6 +823,11 @@ export default class IbkrFeed extends PriceFeed {
   }
 
   #handleError(error, code, reqId) {
+    // Order ids and request ids are separate in TWS; errors for this app's orders come with the order id.
+    if (this.placedOrders.has(reqId)) {
+      if (!ORDER_NOTICES.has(code)) this.emit("order-error", { orderId: reqId, message: orderErrorText(code, error) });
+      return;
+    }
     if (this.contractReqs.delete(reqId)) return; // no details: keep the built-in hours
     if (this.nameLookups.has(reqId)) return this.nameLookups.get(reqId)(null);
     if (this.snapshots.has(reqId)) return this.snapshots.get(reqId).done();

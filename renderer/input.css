@@ -237,6 +237,17 @@
     outline: none;
     box-shadow: none;
   }
+  /* Order tickets: a waiting ticket carries the signal edge, since it needs the user. */
+  .ticket {
+    @apply rounded-plate border border-granite-200 bg-white px-5 py-4;
+  }
+  .ticket-open {
+    @apply border-l-4 border-l-signal-dark;
+  }
+  .pill-buy,
+  .pill-sell {
+    @apply border border-granite-300 text-granite-800;
+  }
   .suggestion {
     @apply rounded-plate border border-granite-200 bg-white px-4 py-3 text-left text-[15px] text-granite-800 transition-colors hover:border-granite-400 hover:bg-granite-50;
   }

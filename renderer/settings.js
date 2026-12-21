@@ -118,3 +118,34 @@ modelSelect.addEventListener("change", async () => {
   if (result.ok) fillAssistant(result.state);
 });
 window.api.assistant.state().then(fillAssistant);
+
+// Trading limits. The kill switch saves at once; the amounts on Save.
+const limitsForm = document.getElementById("limits-form");
+const tradingEnabled = document.getElementById("trading-enabled");
+const maxOrder = document.getElementById("max-order");
+const maxDay = document.getElementById("max-day");
+const maxGap = document.getElementById("max-gap");
+const limitsState = document.getElementById("limits-state");
+
+function fillTrading(state) {
+  tradingEnabled.checked = state.limits.enabled;
+  maxOrder.value = state.limits.maxOrderValue;
+  maxDay.value = state.limits.maxDayValue;
+  maxGap.value = state.limits.maxPriceGap;
+  const account = state.account;
+  document.getElementById("limits-currency").textContent = account
+    ? `Amounts in ${account.currency ?? "the account's base currency"}. Account ${account.id}${account.paper ? " (paper)" : ": live accounts can't be sent orders"}.`
+    : "Amounts in your account's base currency.";
+}
+
+tradingEnabled.addEventListener("change", async () => {
+  fillTrading(await window.api.trading.setLimits({ enabled: tradingEnabled.checked }));
+  limitsState.textContent = tradingEnabled.checked ? "Order tickets on." : "Order tickets off.";
+});
+limitsForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  fillTrading(await window.api.trading.setLimits({ maxOrderValue: maxOrder.value, maxDayValue: maxDay.value, maxPriceGap: maxGap.value }));
+  limitsState.textContent = "Saved.";
+});
+limitsForm.addEventListener("input", () => (limitsState.textContent = ""));
+window.api.trading.get().then(fillTrading);

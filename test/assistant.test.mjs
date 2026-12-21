@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
+import { readFileSync } from "node:fs";
 import Anthropic from "@anthropic-ai/sdk";
 import { Assistant, TOOLS, checkInput, runTool } from "../src/assistant.mjs";
 
@@ -100,8 +101,26 @@ test("tool inputs are checked before anything runs", async () => {
   assert.equal(history.high, 112);
 });
 
-test("no tool can trade", () => {
-  for (const tool of TOOLS) assert.doesNotMatch(tool.name, /order(?!s_and)|buy|sell|cancel|place|trade$/);
+test("Claude can only propose orders: no tool sends, confirms or cancels", () => {
+  const names = TOOLS.map((t) => t.name);
+  assert.ok(names.includes("propose_order"));
+  for (const name of names) assert.doesNotMatch(name, /send|confirm|cancel|place|submit|execute/);
+  const source = readFileSync(new URL("../src/assistant.mjs", import.meta.url), "utf8");
+  for (const call of ["confirmProposal", "cancelProposal", "submitOrder", "placeOrder"]) {
+    assert.ok(!source.includes(call), `${call} must not be reachable from the assistant`);
+  }
+});
+
+test("propose_order passes the order to the proposal book as Claude", async () => {
+  const calls = [];
+  const m = { ...manager, proposeOrder: (source, input) => (calls.push([source, input]), { ok: true, proposal: { id: "p1", symbol: "AAPL", side: "buy", quantity: 2, limitPrice: 230, tif: "DAY", currency: "USD", value: 460 } }) };
+  assert.equal(checkInput("propose_order", { symbol: "AAPL", side: "buy", quantity: 2.5, limit_price: 230, time_in_force: "DAY", reason: "x" }), "quantity must be a whole number.");
+  const input = { symbol: "AAPL", side: "buy", quantity: 2, limit_price: 230, time_in_force: "DAY", reason: "Asked for 2 shares." };
+  assert.equal(checkInput("propose_order", input), null);
+  const result = await runTool("propose_order", input, m);
+  assert.deepEqual(calls[0], [{ kind: "assistant", name: "Claude" }, { symbol: "AAPL", side: "buy", quantity: 2, limitPrice: 230, tif: "DAY", reason: "Asked for 2 shares." }]);
+  assert.equal(result.proposalId, "p1");
+  assert.match(result.status, /Nothing has been sent/);
 });
 
 test("stopping mid-answer rolls the question back quietly", async () => {

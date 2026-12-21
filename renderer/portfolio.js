@@ -297,3 +297,31 @@ for (const button of document.querySelectorAll(".export-csv")) {
     }
   });
 }
+
+// Order tickets: open ones, and today's finished ones.
+let trading = null;
+const ticketButtons = ticketActions(() => trading);
+
+function renderTickets(state) {
+  trading = state;
+  const section = document.getElementById("tickets-section");
+  section.classList.toggle("hidden", !state.supported);
+  if (!state.supported) return;
+  const today = new Date().toDateString();
+  const shown = state.proposals.filter(
+    (p) => ["proposed", "sending", "working"].includes(p.status) || new Date(p.createdAt).toDateString() === today
+  );
+  const money = (v) => `${Math.round(v).toLocaleString()} ${state.account?.currency ?? ""}`.trim();
+  document.getElementById("tickets-note").textContent = state.limits.enabled
+    ? `${state.account ? `${state.account.id}, ${state.demo ? "demo" : state.account.paper ? "paper" : "live: tickets can't be sent"}` : "No account"} · sent today ${money(state.sentToday)} of ${money(state.limits.maxDayValue)}`
+    : "";
+  const empty = document.getElementById("tickets-empty");
+  empty.textContent = state.limits.enabled
+    ? "No tickets today. Ask the Assistant for a trade and its ticket shows up here for you to review."
+    : "Order tickets are off. Turn them on in Settings to let the Assistant draft paper orders for you to review.";
+  empty.classList.toggle("hidden", shown.length > 0);
+  document.getElementById("tickets").replaceChildren(...shown.map((p) => ticketCard(p, ticketButtons)));
+}
+
+window.api.trading.onUpdate(renderTickets);
+window.api.trading.get().then(renderTickets);

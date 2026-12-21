@@ -22,12 +22,13 @@ Get the latest version from [Releases](https://github.com/tzianale/FinanceApp/re
 - **Account value over time** and **allocation** by position, currency and industry
 - **CSV export** of positions, orders and trades
 - **Assistant:** ask Claude about your watchlist and account, with your own Anthropic API key
+- **Order tickets (paper only):** Claude drafts a limit order, the app checks it against your limits, and only your click sends it
 - **Discover:** top gainers, losers and most active stocks in the US, Zurich, London, Frankfurt and Tokyo, from IBKR's market scanner
 - **Alerts** for a price, a day move of X% or a new 52-week high or low
 - **Notifications** when an order fills, and a summary after the markets close
 - **Tray icon** with your watchlist; closing the window keeps prices and alerts running
 - Delayed prices without a market data subscription, clearly marked
-- Read-only: the app never sends orders
+- Read-only unless you turn on order tickets; it never sends an order you didn't confirm, and never to a live account
 
 ![Price chart](docs/chart.png)
 
@@ -36,6 +37,8 @@ Get the latest version from [Releases](https://github.com/tzianale/FinanceApp/re
 ![Discover page](docs/discover.png)
 
 ![Assistant](docs/assistant.png)
+
+![Order ticket](docs/ticket.png)
 
 ## Setup
 
@@ -65,6 +68,8 @@ npm test
 The main process (`src/`) holds the watchlist, alerts and the IBKR connection (`src/feeds/ibkr.mjs`, over the TWS API with [@stoqey/ib](https://github.com/stoqey/ib)). Prices are buffered per symbol and sent to the window every 2 seconds. The window (`renderer/`) talks to the main process only through a small, sandboxed preload bridge.
 
 The Assistant (`src/assistant.mjs`) runs in the main process with the [Anthropic SDK](https://github.com/anthropics/anthropic-sdk-typescript): a streaming tool-use loop over read-only tools (watchlist, portfolio, orders and trades, price history, search, scanner). The key is encrypted with the system keychain through Electron's `safeStorage`.
+
+Orders go through one path (`src/trading/`): a source proposes, `guard.mjs` checks the proposal against your limits (paper account, value per order and per day, price near the market, no short selling), and `proposals.mjs` sends it only when you confirm. Claude is the first source; your own bots or models will plug into the same `propose()` call, so they get the same checks and the same confirmation step. See [docs/bots.md](docs/bots.md).
 
 ## License
 

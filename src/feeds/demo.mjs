@@ -189,6 +189,40 @@ export default class DemoFeed extends PriceFeed {
     this.#emitActivity();
   }
 
+  get supportsOrders() {
+    return true;
+  }
+
+  /**
+   * Simulated paper trading: the order works at once and fills two seconds
+   * later if its limit reaches the price, at the price.
+   */
+  async submitOrder({ symbol, side, quantity, limitPrice }) {
+    const orderId = (this.nextOrderId = (this.nextOrderId ?? 100) + 1);
+    this.demoOrders ??= new Map();
+    this.demoOrders.set(orderId, { symbol, side, quantity, limitPrice, status: "Submitted" });
+    setTimeout(() => this.emit("order-status", { orderId, status: "Submitted", filled: 0, avgPrice: 0 }), 300);
+    setTimeout(() => {
+      const order = this.demoOrders.get(orderId);
+      const price = this.#price(symbol);
+      if (!order || order.status !== "Submitted") return;
+      if (side === "buy" ? limitPrice < price : limitPrice > price) return; // keeps working
+      order.status = "Filled";
+      this.demoFilled ??= [];
+      this.demoFilled.unshift({ symbol, side, shares: quantity, price, at: Date.now(), commission: 1.0, realizedPnL: null });
+      this.emit("order-status", { orderId, status: "Filled", filled: quantity, avgPrice: price });
+      this.#emitActivity();
+    }, 2000);
+    return orderId;
+  }
+
+  async cancelOrder(orderId) {
+    const order = this.demoOrders?.get(orderId);
+    if (!order || order.status !== "Submitted") throw new Error("That order isn't working.");
+    order.status = "Cancelled";
+    setTimeout(() => this.emit("order-status", { orderId, status: "Cancelled", filled: 0, avgPrice: 0 }), 300);
+  }
+
   #emitActivity() {
     if (!this.activityStart) this.activityStart = Date.now();
     // One made-up fill 45 seconds in, so the fill notification can be seen.
@@ -198,7 +232,7 @@ export default class DemoFeed extends PriceFeed {
     }
     const local = (symbol) => symbol.replace(/^.*:/, "");
     this.emit("activity", {
-      trades: [...(this.demoFill ? [{ ...this.demoFill, at: this.demoFillTime }] : []), ...DEMO_TRADES].map((t, i) => ({
+      trades: [...(this.demoFilled ?? []), ...(this.demoFill ? [{ ...this.demoFill, at: this.demoFillTime }] : []), ...DEMO_TRADES].map((t, i) => ({
         key: `demo-trade-${t.symbol}-${t.at ?? t.hoursAgo}`, account: "DEMO", symbol: local(t.symbol), secType: "STK", currency: currencyOf(t.symbol),
         side: t.side, shares: t.shares, price: t.price, time: t.at ?? this.activityStart - t.hoursAgo * HOUR, fills: 1,
         commission: t.commission, commissionCurrency: currencyOf(t.symbol), realizedPnL: t.realizedPnL,

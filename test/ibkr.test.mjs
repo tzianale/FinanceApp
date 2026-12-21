@@ -188,11 +188,44 @@ test("a closed position is removed and its prices cancelled", async (t) => {
   assert.deepEqual(tws.calls.slice(-2), [["cancelMktData", 1_000_000], ["cancelPnLSingle", 5_000_000]]);
 });
 
-test("the feed never sends orders", () => {
+test("orders go out only through submitOrder, as limit orders", () => {
   const source = readFileSync(new URL("../src/feeds/ibkr.mjs", import.meta.url), "utf8");
-  for (const call of ["placeOrder", "cancelOrder", "reqGlobalCancel", "exerciseOptions"]) {
+  assert.equal(source.match(/\.placeOrder\(/g).length, 1, "one place that sends orders");
+  assert.equal(source.match(/\.cancelOrder\(/g).length, 1);
+  for (const call of ["reqGlobalCancel", "exerciseOptions", '"MKT"', "orderType: \"STP"]) {
     assert.ok(!source.includes(call), `${call} must not be used`);
   }
+  const submit = source.slice(source.indexOf("async submitOrder("), source.indexOf("async cancelOrder("));
+  assert.match(submit, /orderType: "LMT"/);
+});
+
+test("submitOrder sends a limit order and reports its status and errors", async (t) => {
+  const { feed, tws } = makeFeed([], t);
+  tws.placeOrder = (id, contract, order) => tws.calls.push(["placeOrder", id, contract, order]);
+  tws.cancelOrder = (id) => tws.calls.push(["cancelOrder", id]);
+  await assert.rejects(feed.submitOrder({ symbol: "AAPL", side: "buy", quantity: 1, limitPrice: 1, tif: "DAY", account: "DU1" }), /Not connected/);
+  tws.emit(EventName.nextValidId, 57);
+  const id = await feed.submitOrder({ symbol: "SIX:NESN", side: "sell", quantity: 5, limitPrice: 80.5, tif: "GTC", account: "DU1", ref: "financeapp:abc" });
+  assert.equal(id, 57);
+  const [, , contract, order] = tws.calls.find((c) => c[0] === "placeOrder");
+  assert.deepEqual(contract, { symbol: "NESN", secType: "STK", exchange: "SMART", primaryExch: "EBS", currency: "CHF" });
+  assert.deepEqual(order, { action: "SELL", orderType: "LMT", totalQuantity: 5, lmtPrice: 80.5, tif: "GTC", account: "DU1", orderRef: "financeapp:abc", outsideRth: false, transmit: true });
+
+  const statuses = [];
+  const errors = [];
+  feed.on("order-status", (s) => statuses.push(s));
+  feed.on("order-error", (e) => errors.push(e));
+  tws.emit(EventName.orderStatus, 57, "Submitted", 0, 5, 0, 999);
+  tws.emit(EventName.orderStatus, 12, "Submitted", 0, 5, 0, 998); // not ours
+  tws.emit(EventName.error, new Error("Order will be placed when the market opens"), 399, 57);
+  tws.emit(EventName.error, new Error("The API interface is currently in Read-Only mode."), 321, 57);
+  assert.deepEqual(statuses, [{ orderId: 57, status: "Submitted", filled: 0, avgPrice: 0 }]);
+  assert.equal(errors.length, 1);
+  assert.match(errors[0].message, /Read-Only API mode/);
+
+  await feed.cancelOrder(57);
+  assert.deepEqual(tws.calls.at(-1), ["cancelOrder", 57]);
+  await assert.rejects(feed.cancelOrder(12), /didn't send/);
 });
 
 test("history: bars arrive one by one, then 'finished'", async (t) => {
