@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld("api", {
   setAlert: (symbol, alert) => ipcRenderer.invoke("set-alert", symbol, alert),
   getHistory: (symbol, range) => ipcRenderer.invoke("get-history", symbol, range),
   searchSymbols: (query) => ipcRenderer.invoke("search-symbols", query),
+  scanMarket: (kind, market) => ipcRenderer.invoke("scan-market", kind, market),
   setAppPrefs: (changes) => ipcRenderer.invoke("set-app-prefs", changes),
   onAppPrefs: (callback) => ipcRenderer.on("app-prefs", (_event, prefs) => callback(prefs)),
 });

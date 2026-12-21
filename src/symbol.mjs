@@ -57,7 +57,6 @@ export function fromIbkrContract({ symbol, primaryExch, currency }) {
   return null;
 }
 
-/** Readable market name for a symbol, e.g. "SIX Swiss Exchange". */
 // Legal forms and acronyms that stay in capitals.
 const KEEP_UPPER = new Set(["SA", "AG", "NV", "SE", "PLC", "ASA", "AB", "ADR", "ETF", "REIT", "LP", "US", "USA", "UK", "II", "III", "IV", "SPA", "BV", "KGAA", "NA", "SPDR", "S&P", "AMD", "IBM", "ASML", "UBS", "BMW", "SAP", "HSBC"]);
 
@@ -73,6 +72,7 @@ export function niceCompanyName(name) {
   });
 }
 
+/** Readable market name for a symbol, e.g. "SIX Swiss Exchange". */
 export function marketName(symbol, primaryExch) {
   if (!symbol.includes(":")) return primaryExch && US_EXCHANGES.has(primaryExch) ? primaryExch : "US";
   return IBKR_MARKETS[symbol.split(":")[0]]?.name ?? symbol.split(":")[0];

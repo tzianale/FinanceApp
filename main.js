@@ -8,7 +8,7 @@ import AppTray from "./src/tray.mjs";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const isMac = process.platform === "darwin";
 const isDemo = process.env.FINANCEAPP_DEMO === "1";
-const PAGES = new Set(["index.html", "portfolio.html", "settings.html", "about.html"]);
+const PAGES = new Set(["index.html", "portfolio.html", "discover.html", "settings.html", "about.html"]);
 const ASSETS = path.join(__dirname, "assets");
 // Electron can register login items on Windows and macOS only.
 const loginItemsSupported = process.platform === "win32" || isMac;
@@ -152,6 +152,7 @@ function registerIpc() {
   ipcMain.handle("set-alert", (_event, symbol, alert) => manager.setAlert(symbol, alert));
   ipcMain.handle("get-history", (_event, symbol, range) => manager.getHistory(symbol, range));
   ipcMain.handle("search-symbols", (_event, query) => manager.searchSymbols(query));
+  ipcMain.handle("scan-market", (_event, kind, market) => manager.scanMarket(String(kind), String(market)));
 }
 
 // The Windows installer launches the app while creating shortcuts.

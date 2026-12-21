@@ -26,6 +26,9 @@ function demoHours(symbol) {
 const SEED_PRICES = {
   AAPL: 230, MSFT: 420, NVDA: 130, TSLA: 250, AMZN: 190, GOOGL: 170, META: 560,
   "SIX:NESN": 80, "SIX:ROG": 260, "SIX:UBSG": 27,
+  AMD: 145, NFLX: 880, JPM: 245, KO: 63, "SIX:NOVN": 92, "SIX:ZURN": 545, "SIX:ABBN": 48, "SIX:LOGN": 74,
+  "LSE:VOD": 0.7, "LSE:HSBA": 8.9, "LSE:SHEL": 26, "XETRA:SAP": 255, "XETRA:SIE": 190, "XETRA:BMW": 78,
+  "AMS:ASML": 680, "TSE:7203": 2750, "TSE:6758": 3400,
 };
 // Names the demo search knows, as IBKR would return them.
 const DEMO_COMPANIES = {
@@ -34,6 +37,10 @@ const DEMO_COMPANIES = {
   "SIX:NESN": "Nestle SA-Reg", "SIX:ROG": "Roche Holding AG-Genusschein", "SIX:UBSG": "UBS Group AG-Reg",
   "SIX:NOVN": "Novartis AG-Reg", "LSE:VOD": "Vodafone Group PLC", "XETRA:SAP": "SAP SE",
   "AMS:ASML": "ASML Holding NV", "TSE:7203": "Toyota Motor Corp",
+  AMD: "Advanced Micro Devices", NFLX: "Netflix Inc", JPM: "JPMorgan Chase & Co", KO: "Coca-Cola Co",
+  "SIX:ZURN": "Zurich Insurance Group AG", "SIX:ABBN": "ABB Ltd-Reg", "SIX:LOGN": "Logitech International-Reg",
+  "LSE:HSBA": "HSBC Holdings PLC", "LSE:SHEL": "Shell PLC", "XETRA:SIE": "Siemens AG-Reg", "XETRA:BMW": "Bayerische Motoren Werke AG",
+  "TSE:6758": "Sony Group Corp",
 };
 
 const DEMO_INDUSTRIES = {
@@ -104,6 +111,30 @@ export default class DemoFeed extends PriceFeed {
         market: marketName(symbol),
         currency: currencyOf(symbol),
       }));
+  }
+
+  get supportsScanner() {
+    return true;
+  }
+
+  /** A made-up scan from the demo's companies, with simulated changes. */
+  async scan(kind, market) {
+    await new Promise((resolve) => setTimeout(resolve, 600)); // feel like a real request
+    const inMarket = Object.keys(DEMO_COMPANIES).filter((s) => (market === "US" ? !s.includes(":") : s.startsWith(`${market}:`)));
+    const rows = inMarket.map((symbol) => {
+      // Stocks the demo doesn't tick yet get a day's move of up to ±4%.
+      if (!this.prices.has(symbol)) this.prices.set(symbol, this.#prevClose(symbol) * (1 + (Math.random() - 0.5) * 0.08));
+      const price = this.#price(symbol);
+      const close = this.#prevClose(symbol);
+      return {
+        symbol, name: DEMO_COMPANIES[symbol], currency: currencyOf(symbol), price,
+        change: ((price - close) / close) * 100, delayed: false, volume: Math.random(),
+      };
+    });
+    if (kind === "gainers") rows.sort((a, b) => b.change - a.change);
+    else if (kind === "losers") rows.sort((a, b) => a.change - b.change);
+    else rows.sort((a, b) => b.volume - a.volume);
+    return rows.map(({ volume, ...r }, i) => ({ ...r, rank: i + 1 }));
   }
 
   async getHistory(symbol, range) {

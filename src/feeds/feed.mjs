@@ -59,6 +59,16 @@ export default class PriceFeed extends EventEmitter {
   }
 
   /** Whether this feed can report account balances and daily P&L. */
+  /** Market scanner for the Discover page, see scan(). */
+  get supportsScanner() {
+    return false;
+  }
+
+  /** @returns {Promise<{rank, symbol, name, currency, price, change, delayed}[]>} */
+  scan() {
+    return Promise.reject(new Error("This price source has no market scanner."));
+  }
+
   /** Recent trades and open orders ("activity" events). */
   get supportsActivity() {
     return false;

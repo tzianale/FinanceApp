@@ -164,6 +164,16 @@
   .ticker {
     @apply rounded-[3px] border border-granite-300 bg-granite-50 px-1.5 font-display font-semibold text-granite-900;
   }
+  /* A row of toggle buttons on one plate; the pressed one wears signal yellow. */
+  .segmented {
+    @apply inline-flex rounded-plate border border-granite-300 bg-white p-0.5;
+  }
+  .segmented > button {
+    @apply rounded-[3px] px-3.5 py-1.5 font-display text-sm font-semibold text-granite-700 transition-colors hover:bg-granite-100 hover:text-granite-900;
+  }
+  .segmented > button[aria-pressed="true"] {
+    @apply bg-signal text-granite-900 hover:bg-signal;
+  }
   .chart-label {
     font-family: theme("fontFamily.display");
     font-size: 12px;

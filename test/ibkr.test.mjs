@@ -26,7 +26,10 @@ class FakeTws extends EventEmitter {
   cancelPnLSingle(reqId) { this.calls.push(["cancelPnLSingle", reqId]); }
   reqExecutions(reqId) { this.calls.push(["reqExecutions", reqId]); }
   reqAllOpenOrders() { this.calls.push(["reqAllOpenOrders"]); }
-  reqContractDetails(reqId, contract) { this.calls.push(["reqContractDetails", reqId, contract.symbol]); }
+  reqContractDetails(reqId, contract) { this.calls.push(["reqContractDetails", reqId, contract.symbol ?? `conId:${contract.conId}`]); }
+  reqScannerParameters() { this.calls.push(["reqScannerParameters"]); }
+  reqScannerSubscription(reqId, sub) { this.calls.push(["reqScannerSubscription", reqId, sub.locationCode, sub.scanCode]); }
+  cancelScannerSubscription(reqId) { this.calls.push(["cancelScannerSubscription", reqId]); }
   reqMatchingSymbols(reqId, pattern) { this.calls.push(["reqMatchingSymbols", reqId, pattern]); }
   reqHistoricalData(reqId, contract, end, duration, barSize) {
     this.calls.push(["reqHistoricalData", reqId, contract.symbol, duration, barSize]);
@@ -368,4 +371,54 @@ test("company name and trading hours from contract details", async (t) => {
   assert.equal(details.AAPL.company.industry, "Technology");
   assert.deepEqual(details.AAPL.hours.closedDays, ["2026-12-25"]);
   assert.equal(details.AAPL.hours.sessions[0].end, Date.UTC(2026, 11, 24, 18, 0));
+});
+
+test("market scan: rows with names, prices and change", async (t) => {
+  const { feed, tws } = makeFeed([], t);
+  tws.ready();
+  const result = feed.scan("gainers", "SIX");
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(tws.calls.at(-1), ["reqScannerParameters"]);
+  tws.emit(EventName.scannerParameters, "<Location><displayName>SIX Swiss Exchange</displayName><locationCode>STK.EU.SWX</locationCode></Location>");
+  await new Promise((r) => setImmediate(r));
+  const sub = tws.calls.find(([n]) => n === "reqScannerSubscription");
+  assert.equal(sub[2], "STK.EU.SWX", "location found by name");
+  const reqId = sub[1];
+  tws.emit(EventName.scannerData, reqId, 1, { contract: { conId: 22, symbol: "ROG", currency: "CHF" } });
+  tws.emit(EventName.scannerData, reqId, 0, { contract: { conId: 11, symbol: "NESN", currency: "CHF" } });
+  tws.emit(EventName.scannerDataEnd, reqId);
+  await new Promise((r) => setImmediate(r));
+  assert.ok(tws.calls.some(([n, id]) => n === "cancelScannerSubscription" && id === reqId));
+  // Snapshots and names for both rows, in rank order: NESN first.
+  const snaps = tws.calls.filter(([n, id]) => n === "reqMktData" && id >= 9_000_000).map(([, id]) => id);
+  const names = tws.calls.filter(([n, id]) => n === "reqContractDetails" && id >= 7_500_000).map(([, id]) => id);
+  assert.equal(snaps.length, 2);
+  tws.emit(EventName.tickPrice, snaps[0], TickType.DELAYED_LAST, 82.5);
+  tws.emit(EventName.tickPrice, snaps[0], TickType.DELAYED_CLOSE, 80);
+  tws.emit(EventName.tickSnapshotEnd, snaps[0]);
+  tws.emit(EventName.error, new Error("No market data"), 354, snaps[1]);
+  tws.emit(EventName.contractDetails, names[0], { longName: "NESTLE SA-REG" });
+  tws.emit(EventName.contractDetailsEnd, names[0]);
+  tws.emit(EventName.contractDetailsEnd, names[1]);
+  const rows = await result;
+  assert.equal(rows[0].symbol, "SIX:NESN");
+  assert.equal(rows[0].rank, 1);
+  assert.equal(rows[0].name, "Nestle SA-Reg");
+  assert.equal(rows[0].change, 3.125);
+  assert.equal(rows[0].delayed, true);
+  assert.equal(rows[1].symbol, "SIX:ROG");
+  assert.equal(rows[1].price, null, "no data for this one");
+});
+
+test("scan errors explain missing market data", async (t) => {
+  const { feed, tws } = makeFeed([], t);
+  tws.ready();
+  const result = feed.scan("active", "US");
+  await new Promise((r) => setImmediate(r));
+  tws.emit(EventName.scannerParameters, "");
+  await new Promise((r) => setImmediate(r));
+  const sub = tws.calls.find(([n]) => n === "reqScannerSubscription");
+  assert.equal(sub[2], "STK.US.MAJOR");
+  tws.emit(EventName.error, new Error("Scanner subscription not permitted"), 162, sub[1]);
+  await assert.rejects(result, /no market data for this market/);
 });

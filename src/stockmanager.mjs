@@ -6,6 +6,9 @@ import Stock from "./stock.mjs";
 import { SYMBOL_PATTERN, normalizeSymbol } from "./symbol.mjs";
 import { buildPortfolio } from "./portfolio.mjs";
 import { describeOrderType, describeOrderStatus } from "./activity.mjs";
+import { SCANS, DISCOVER_MARKETS } from "./scanner.mjs";
+
+const SCAN_CACHE_MS = 60_000;
 
 const priceText = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 4 });
 import { RANGES } from "./history.mjs";
@@ -40,6 +43,7 @@ export default class StockManager extends EventEmitter {
     this.historyCache = new Map(); // "symbol|range" -> { at, bars }
     this.accounts = null; // account balances and daily P&L, once the feed sends them
     this.activity = null; // { trades, orders }, once the feed sends them
+    this.scanCache = new Map(); // "kind|market" -> { at, rows: Promise }
   }
 
   start() {
@@ -176,6 +180,29 @@ export default class StockManager extends EventEmitter {
     }
   }
 
+  /**
+   * Discover page: a market scan, cached for a minute per list and market
+   * because IBKR limits how often scanners may run.
+   */
+  async scanMarket(kind, market) {
+    if (!SCANS[kind] || !DISCOVER_MARKETS.some((m) => m.key === market)) return { ok: false, error: "Unknown list or market." };
+    if (!this.feed?.supportsScanner) return { ok: false, error: "Discover needs Interactive Brokers." };
+    const key = `${kind}|${market}`;
+    let entry = this.scanCache.get(key);
+    if (!entry || Date.now() - entry.at > SCAN_CACHE_MS) {
+      entry = { at: Date.now(), rows: this.feed.scan(kind, market) };
+      this.scanCache.set(key, entry);
+    }
+    try {
+      const rows = await entry.rows;
+      const onList = new Set(this.stocks.map((s) => s.symbol));
+      return { ok: true, at: entry.at, results: rows.filter((r) => r.symbol).map((r) => ({ ...r, onList: onList.has(r.symbol) })) };
+    } catch (error) {
+      this.scanCache.delete(key); // let the next try run again
+      return { ok: false, error: error.message };
+    }
+  }
+
   getPortfolio() {
     const supported = Boolean(this.feed?.supportsPortfolio);
     const accounts = this.accounts ?? [];
@@ -211,6 +238,7 @@ export default class StockManager extends EventEmitter {
     this.accounts = null;
     this.activity = null;
     this.historyCache.clear();
+    this.scanCache.clear();
     this.emit("portfolio", this.getPortfolio());
 
     this.feed.on("status", (state) => {

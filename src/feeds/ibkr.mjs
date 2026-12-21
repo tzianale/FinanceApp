@@ -1,9 +1,10 @@
-import { IBApi, EventName, IBApiTickType as TickType } from "@stoqey/ib";
+import { IBApi, EventName, IBApiTickType as TickType, ScanCode } from "@stoqey/ib";
 import PriceFeed from "./feed.mjs";
 import { toIbkrContract, fromIbkrContract, marketName, niceCompanyName } from "../symbol.mjs";
 import { RANGES, parseIbkrTime, cleanBars } from "../history.mjs";
 import { executionView, buildTrades, orderView, isFinishedOrder } from "../activity.mjs";
 import { parseTradingHours } from "../sessions.mjs";
+import { SCANS, locationsFromXml, pickLocationCodes, scanSymbol, changePct } from "../scanner.mjs";
 
 // Position price requests use their own id range so they never clash with the watchlist's.
 const POSITION_REQ_BASE = 1_000_000;
@@ -13,6 +14,13 @@ const ACCOUNT_REQ_BASE = 4_000_000;
 const PNL_SINGLE_REQ_BASE = 5_000_000;
 const EXEC_REQ_BASE = 6_000_000;
 const CONTRACT_REQ_BASE = 7_000_000;
+const NAME_REQ_BASE = 7_500_000;
+const SCAN_REQ_BASE = 8_000_000;
+const SNAPSHOT_REQ_BASE = 9_000_000;
+const SCAN_ROWS = 15;
+const SCAN_TIMEOUT_MS = 15_000;
+const SCAN_PARAMS_TIMEOUT_MS = 20_000;
+const SNAPSHOT_TIMEOUT_MS = 8_000;
 // Trading hours cover about a week; refresh them while the app runs for days in the tray.
 const CONTRACT_REFRESH_MS = 6 * 3_600_000;
 // Trades placed in TWS aren't pushed to other API clients, so ask again now and then.
@@ -112,6 +120,14 @@ export default class IbkrFeed extends PriceFeed {
     this.contractReqs = new Map(); // reqId -> symbol, until the first answer
     this.nextContractReqId = CONTRACT_REQ_BASE;
     this.contractTimer = null;
+    this.scans = new Map(); // reqId -> { rows, resolve, reject, timer }
+    this.nextScanReqId = SCAN_REQ_BASE;
+    this.snapshots = new Map(); // reqId -> { last, close, delayed, done }
+    this.nextSnapshotReqId = SNAPSHOT_REQ_BASE;
+    this.nameLookups = new Map(); // reqId -> done(name)
+    this.nextNameReqId = NAME_REQ_BASE;
+    this.locationCodes = null; // promise of market key -> scanner location code
+    this.scannerParams = null; // resolver while reqScannerParameters runs
   }
 
   get supportsPortfolio() {
@@ -119,6 +135,10 @@ export default class IbkrFeed extends PriceFeed {
   }
 
   get supportsHistory() {
+    return true;
+  }
+
+  get supportsScanner() {
     return true;
   }
 
@@ -323,6 +343,11 @@ export default class IbkrFeed extends PriceFeed {
     // Company name, industry and trading hours (with holidays) for each watchlist stock.
     ib.on(EventName.contractDetails, (reqId, details) => {
       if (this.ib !== ib) return;
+      const lookup = this.nameLookups.get(reqId);
+      if (lookup) {
+        lookup(niceCompanyName(details.longName));
+        return;
+      }
       const symbol = this.contractReqs.get(reqId);
       if (!symbol || !this.reqIds.has(symbol)) return;
       this.contractReqs.delete(reqId); // US symbols can match several listings; keep the first
@@ -337,6 +362,28 @@ export default class IbkrFeed extends PriceFeed {
 
     ib.on(EventName.contractDetailsEnd, (reqId) => {
       this.contractReqs.delete(reqId);
+      this.nameLookups.get(reqId)?.(null);
+    });
+
+    ib.on(EventName.scannerParameters, (xml) => {
+      this.scannerParams?.(xml);
+    });
+
+    ib.on(EventName.scannerData, (reqId, rank, details) => {
+      const scan = this.scans.get(reqId);
+      if (!scan || !details?.contract) return;
+      scan.rows.push({ rank, conId: details.contract.conId, symbol: details.contract.symbol, currency: details.contract.currency });
+    });
+
+    ib.on(EventName.scannerDataEnd, (reqId) => {
+      const scan = this.scans.get(reqId);
+      if (!scan) return;
+      this.#endScan(reqId);
+      scan.resolve(scan.rows);
+    });
+
+    ib.on(EventName.tickSnapshotEnd, (reqId) => {
+      this.snapshots.get(reqId)?.done();
     });
 
     ib.on(EventName.symbolSamples, (reqId, descriptions) => {
@@ -441,6 +488,117 @@ export default class IbkrFeed extends PriceFeed {
     this.ib.reqAllOpenOrders();
   }
 
+  /**
+   * Runs a market scan ("gainers", "losers", "active") on a market ("US",
+   * "SIX", ...) and returns its top rows with name, last price and change.
+   */
+  async scan(kind, marketKey) {
+    if (!this.ready) throw new Error("Connect to TWS or IB Gateway to use Discover.");
+    const scanCode = ScanCode[SCANS[kind]?.scan];
+    if (scanCode === undefined) throw new Error("Unknown list.");
+    const codes = await this.#locationCodes();
+    const locationCode = codes[marketKey];
+    if (!locationCode) throw new Error("Unknown market.");
+
+    const reqId = this.nextScanReqId++;
+    const rows = await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.#endScan(reqId);
+        reject(new Error("TWS didn't answer the scan in time. Try again in a moment."));
+      }, SCAN_TIMEOUT_MS);
+      this.scans.set(reqId, { rows: [], resolve, reject, timer });
+      this.ib.reqScannerSubscription(
+        reqId,
+        { numberOfRows: SCAN_ROWS, instrument: "STK", locationCode, scanCode, abovePrice: marketKey === "US" ? 5 : 1 },
+        [],
+        []
+      );
+    });
+
+    const top = rows.sort((a, b) => a.rank - b.rank).slice(0, SCAN_ROWS);
+    return Promise.all(
+      top.map(async (row) => {
+        const [quote, name] = await Promise.all([this.#snapshot(row.conId), this.#companyName(row.conId)]);
+        return {
+          rank: row.rank + 1,
+          symbol: scanSymbol(marketKey, row.symbol),
+          name,
+          currency: row.currency,
+          price: quote.last ?? quote.close,
+          change: changePct(quote.last, quote.close),
+          delayed: quote.delayed,
+        };
+      })
+    );
+  }
+
+  #endScan(reqId) {
+    const scan = this.scans.get(reqId);
+    if (!scan) return;
+    clearTimeout(scan.timer);
+    this.scans.delete(reqId);
+    try {
+      this.ib?.cancelScannerSubscription(reqId);
+    } catch {
+      // connection already gone
+    }
+  }
+
+  #scanError(code, error) {
+    const text = String(error?.message ?? "");
+    if (code === 162 || /subscri|permission/i.test(text)) {
+      return "Your IBKR account has no market data for this market, which scans need.";
+    }
+    return `TWS couldn't run this scan: ${text || code}`;
+  }
+
+  /** Scanner location codes, read once from TWS's scanner parameters. */
+  #locationCodes() {
+    if (!this.locationCodes) {
+      this.locationCodes = new Promise((resolve) => {
+        const timer = setTimeout(() => finish(""), SCAN_PARAMS_TIMEOUT_MS);
+        const finish = (xml) => {
+          clearTimeout(timer);
+          this.scannerParams = null;
+          resolve(pickLocationCodes(locationsFromXml(xml)));
+        };
+        this.scannerParams = finish;
+        this.ib.reqScannerParameters();
+      });
+    }
+    return this.locationCodes;
+  }
+
+  /** One price snapshot: last and previous close, never left waiting. */
+  #snapshot(conId) {
+    return new Promise((resolve) => {
+      const reqId = this.nextSnapshotReqId++;
+      const entry = { last: null, close: null, delayed: false };
+      const timer = setTimeout(() => entry.done(), SNAPSHOT_TIMEOUT_MS);
+      entry.done = () => {
+        clearTimeout(timer);
+        this.snapshots.delete(reqId);
+        resolve(entry);
+      };
+      this.snapshots.set(reqId, entry);
+      this.ib.reqMktData(reqId, { conId, exchange: "SMART" }, "", true, false);
+    });
+  }
+
+  #companyName(conId) {
+    return new Promise((resolve) => {
+      const reqId = this.nextNameReqId++;
+      const timer = setTimeout(() => done(null), SNAPSHOT_TIMEOUT_MS);
+      const done = (name) => {
+        clearTimeout(timer);
+        this.nameLookups.delete(reqId);
+        resolve(name);
+      };
+      this.nameLookups.set(reqId, done);
+      this.ib.reqContractDetails(reqId, { conId, exchange: "SMART" });
+    });
+  }
+
   #account(id) {
     if (!this.accounts.has(id)) this.accounts.set(id, { id });
     return this.accounts.get(id);
@@ -538,6 +696,13 @@ export default class IbkrFeed extends PriceFeed {
 
   #handleTick(reqId, field, value) {
     if (!Number.isFinite(value) || value <= 0) return;
+    const snapshot = this.snapshots.get(reqId);
+    if (snapshot) {
+      if (LAST_TICKS.has(field)) snapshot.last = value;
+      else if (CLOSE_TICKS.has(field)) snapshot.close = value;
+      if (DELAYED_TICKS.has(field)) snapshot.delayed = true;
+      return;
+    }
     const positionKey = this.positionsByReq.get(reqId);
     if (positionKey) {
       this.#handlePositionTick(this.positions.get(positionKey), field, value);
@@ -591,6 +756,14 @@ export default class IbkrFeed extends PriceFeed {
 
   #handleError(error, code, reqId) {
     if (this.contractReqs.delete(reqId)) return; // no details: keep the built-in hours
+    if (this.nameLookups.has(reqId)) return this.nameLookups.get(reqId)(null);
+    if (this.snapshots.has(reqId)) return this.snapshots.get(reqId).done();
+    const scan = this.scans.get(reqId);
+    if (scan) {
+      this.#endScan(reqId);
+      scan.reject(new Error(this.#scanError(code, error)));
+      return;
+    }
     const search = this.searches.get(reqId);
     if (search) {
       this.searches.delete(reqId);
@@ -635,6 +808,15 @@ export default class IbkrFeed extends PriceFeed {
     clearInterval(this.contractTimer);
     this.contractTimer = null;
     this.contractReqs.clear();
+    for (const [reqId, scan] of [...this.scans]) {
+      clearTimeout(scan.timer);
+      this.scans.delete(reqId);
+      scan.reject(new Error("Lost the connection to TWS."));
+    }
+    for (const entry of [...this.snapshots.values()]) entry.done();
+    for (const done of [...this.nameLookups.values()]) done(null);
+    this.scannerParams?.("");
+    this.locationCodes = null;
     this.pnlSingleReqs.clear();
     this.pendingOrders = null;
     this.stopFlushing();
