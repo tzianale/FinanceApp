@@ -63,6 +63,8 @@ struct State {
     pump: Option<JoinHandle<()>>,
     /// None until the feed has sent positions.
     raw_positions: Option<Vec<RawPosition>>,
+    /// When the feed last sent positions (and so their prices).
+    positions_at: i64,
     history_cache: HashMap<String, (i64, Vec<Bar>)>,
     accounts: Option<Vec<Account>>,
     activity: Option<Activity>,
@@ -108,6 +110,7 @@ impl Manager {
                 feed_gen: 0,
                 pump: None,
                 raw_positions: None,
+                positions_at: 0,
                 history_cache: HashMap::new(),
                 accounts: None,
                 activity: None,
@@ -785,7 +788,11 @@ impl Manager {
                 self.emit(Event::Portfolio(self.get_portfolio()));
             }
             FeedEvent::Portfolio(positions) => {
-                self.state.lock().unwrap().raw_positions = Some(positions);
+                {
+                    let mut s = self.state.lock().unwrap();
+                    s.raw_positions = Some(positions);
+                    s.positions_at = now_ms();
+                }
                 self.emit(Event::Portfolio(self.get_portfolio()));
             }
         }
@@ -925,9 +932,10 @@ impl Manager {
         let stock = s.stocks.iter().find(|x| x.symbol == symbol);
         let price = match stock.and_then(|x| x.price.filter(|p| *p != 0.0).map(|p| (p, x))) {
             Some((p, x)) => Some(PriceRef { value: p, currency: x.currency.clone(), updated_at: x.updated_at.unwrap_or(0) }),
+            // A position's price is as fresh as the feed's last positions, so a stale one fails the check.
             None => positions
                 .first()
-                .and_then(|p| p.price.filter(|v| *v != 0.0).map(|v| PriceRef { value: v, currency: Some(p.currency.clone()), updated_at: now_ms() })),
+                .and_then(|p| p.price.filter(|v| *v != 0.0).map(|v| PriceRef { value: v, currency: Some(p.currency.clone()), updated_at: s.positions_at })),
         };
         let mut ctx = Ctx::new(limits_from(&self.storage.get_value("tradingLimits").unwrap_or(Value::Null)));
         ctx.account = account.map(|a| TradeAccount { id: a.id.clone(), currency: a.currency.clone(), rates: a.rates.clone().unwrap_or_default() });
@@ -956,7 +964,8 @@ impl BookHost for Manager {
         }
         let legs = order.legs.clone().unwrap_or_default();
         let expiry = legs.first().map(|l| l.expiry.clone());
-        let chain = self.option_chain(&json!(order.symbol), expiry.as_deref()).await.ok();
+        // A chain for another expiry (the feed falls back to the nearest) must not price these legs.
+        let chain = self.option_chain(&json!(order.symbol), expiry.as_deref()).await.ok().filter(|c| Some(&c.expiry) == expiry.as_ref());
         ctx.price = None;
         ctx.quotes = chain.as_ref().map(|c| {
             legs.iter()
@@ -1116,6 +1125,15 @@ mod tests {
         assert!(scout["capped"].as_str().unwrap().starts_with("Sized to 1,000 USD"));
         assert!(!scout["candidates"].as_array().unwrap().is_empty());
         assert_eq!(m.scout_options(&json!({ "view": "maybe" })).await["error"], "Choose up, down or sideways.");
+        // Legs on an expiry the chain doesn't list get no quotes, so the price check fails.
+        let c = &scout["candidates"][0];
+        let mut legs = c["legs"].clone();
+        for l in legs.as_array_mut().unwrap() {
+            l["expiry"] = json!("20991231");
+        }
+        let odd = json!({ "kind": "option", "symbol": "AAPL", "strategy": c["strategy"], "quantity": 1, "limitPrice": c["net"], "legs": legs });
+        let r = m.propose_order("assistant", "Options Scout", &odd).await;
+        assert!(r["problems"].as_array().unwrap().iter().any(|p| p.as_str().unwrap().starts_with("No recent option prices")), "{r}");
         m.stop();
     }
 }
