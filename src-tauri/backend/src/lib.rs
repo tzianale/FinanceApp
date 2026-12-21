@@ -3,6 +3,7 @@
 //! calls it through `Backend::call`, with the method names of `window.api`.
 
 pub mod accountlog;
+pub mod backend;
 pub mod activity;
 pub mod claude;
 pub mod csv;

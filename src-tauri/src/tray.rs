@@ -1,4 +1,4 @@
-//! Tray (menu bar) icon with the watchlist at a glance. The sidecar sends the
+//! Tray (menu bar) icon with the watchlist at a glance. The backend sends the
 //! formatted lines (src/trayformat.mjs); this draws them. Rebuilding the menu
 //! while it is open can close it on some desktops, so it is rebuilt at most
 //! every 3 seconds, and only when its text changed (as in src/tray.mjs).
@@ -58,7 +58,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
-/// A new state from the sidecar: {tooltip, title, lines, statusLabel, prefs}.
+/// A new state from the backend: {tooltip, title, lines, statusLabel, prefs}.
 pub fn update(app: &AppHandle, state: Value) {
     let tray = app.state::<Tray>();
     let wait = {

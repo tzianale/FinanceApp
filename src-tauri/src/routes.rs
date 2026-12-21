@@ -1,19 +1,18 @@
-//! The routing table for `window.api`: each method is handled in Rust or
-//! forwarded to the Node sidecar. Porting a module to Rust means adding a
-//! variant here and moving its methods to it.
+//! The routing table for `window.api`: each method is handled by the shell
+//! or passed to the backend crate.
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Route {
-    Sidecar,
-    /// Save dialog in Rust, file content from the sidecar.
+    Backend,
+    /// Save dialog in the shell, file content from the backend.
     ExportCsv,
-    /// Saved by the sidecar; Rust applies autostart.
+    /// Saved by the backend; the shell applies autostart.
     SetAppPrefs,
-    /// The key goes to the OS keychain; the sidecar gets it in memory.
+    /// The key goes to the OS keychain; the backend gets it in memory.
     SetKey,
 }
 
-const SIDECAR: &[&str] = &[
+const BACKEND: &[&str] = &[
     "get-state",
     "add-stock",
     "remove-stock",
@@ -43,13 +42,13 @@ const SIDECAR: &[&str] = &[
 ];
 
 /// The route for a method the pages call; None for anything else, including
-/// the sidecar's shell-only methods (set-key, csv-file, shutdown, ...).
+/// the backend's shell-only methods (set-key, csv-file, tray-state).
 pub fn route(method: &str) -> Option<Route> {
     match method {
         "export-csv" => Some(Route::ExportCsv),
         "set-app-prefs" => Some(Route::SetAppPrefs),
         "assistant-set-key" => Some(Route::SetKey),
-        m if SIDECAR.contains(&m) => Some(Route::Sidecar),
+        m if BACKEND.contains(&m) => Some(Route::Backend),
         _ => None,
     }
 }

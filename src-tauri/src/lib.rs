@@ -1,17 +1,16 @@
 //! Firn AI's Tauri shell. The pages call one command, `api`; `routes` decides
-//! whether Rust handles a method or forwards it to the Node sidecar.
+//! whether the shell handles a method or passes it to the backend crate.
 
 mod keys;
 mod migrate;
 mod pages;
 mod routes;
-mod sidecar;
 mod tray;
 
 use routes::Route;
 use serde_json::{json, Value};
-use sidecar::{Backend, Host};
-use std::sync::Mutex;
+use firn_backend::backend::{Backend, Config};
+use std::sync::{Arc, Mutex};
 use tauri::webview::NewWindowResponse;
 use tauri::window::Color;
 use tauri::{AppHandle, Emitter, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
@@ -24,57 +23,47 @@ const HIDDEN_FLAG: &str = "--hidden";
 /// The latest app preferences from the backend.
 struct Prefs(Mutex<Value>);
 
-struct ShellHost;
-static HOST: ShellHost = ShellHost;
+/// The backend, in-process.
+struct Api(Arc<Backend>);
 
-impl Host for ShellHost {
-    fn event(&self, app: &AppHandle, channel: &str, payload: Value) {
-        match channel {
-            "notify" => {
-                let focused = app.get_webview_window("main").and_then(|w| w.is_focused().ok()).unwrap_or(false);
-                if payload["onlyIfUnfocused"] == true && focused {
-                    return;
-                }
-                notify(app, payload["title"].as_str().unwrap_or("Firn AI"), payload["body"].as_str().unwrap_or(""));
+fn backend(app: &AppHandle) -> Arc<Backend> {
+    app.state::<Api>().0.clone()
+}
+
+/// A backend event: notifications and the tray here, the rest to the window.
+fn on_event(app: &AppHandle, channel: &str, payload: Value) {
+    match channel {
+        "notify" => {
+            let focused = app.get_webview_window("main").and_then(|w| w.is_focused().ok()).unwrap_or(false);
+            if payload["onlyIfUnfocused"] == true && focused {
+                return;
             }
-            "tray" => {
-                *app.state::<Prefs>().0.lock().unwrap() = payload["prefs"].clone();
-                tray::update(app, payload);
+            notify(app, payload["title"].as_str().unwrap_or("Firn AI"), payload["body"].as_str().unwrap_or(""));
+        }
+        "tray" => {
+            *app.state::<Prefs>().0.lock().unwrap() = payload["prefs"].clone();
+            tray::update(app, payload);
+        }
+        _ => {
+            if channel == "app-prefs" {
+                *app.state::<Prefs>().0.lock().unwrap() = payload.clone();
             }
-            _ => {
-                if channel == "app-prefs" {
-                    *app.state::<Prefs>().0.lock().unwrap() = payload.clone();
-                }
-                let _ = app.emit_to("main", channel, payload);
-            }
+            let _ = app.emit_to("main", channel, payload);
         }
     }
+}
 
-    fn ready(&self, app: &AppHandle, restarted: bool) {
-        let app = app.clone();
-        tauri::async_runtime::spawn(async move {
-            let backend = app.state::<Backend>();
-            // The key lives in the keychain; the backend only keeps it in memory.
-            if let Ok(Some(key)) = keys::get() {
-                let _ = backend.call("set-key", json!([key])).await;
-            }
-            if let Ok(state) = backend.call("tray-state", json!([])).await {
-                *app.state::<Prefs>().0.lock().unwrap() = state["prefs"].clone();
-                if !restarted {
-                    sync_autostart(&app, &state["prefs"]);
-                }
-                tray::refresh(&app, state);
-            }
-            if restarted {
-                notify(&app, "Firn AI restarted its backend", "After an error. A running DayTrader was stopped; order tickets are kept.");
-                let _ = app.emit_to("main", "status", "connecting");
-            }
-        });
+/// Hands the keychain's key to the backend, applies autostart and draws the tray.
+async fn ready(app: &AppHandle) {
+    let backend = backend(app);
+    // The key lives in the keychain; the backend only keeps it in memory.
+    if let Ok(Some(key)) = keys::get() {
+        let _ = backend.call("set-key", json!([key])).await;
     }
-
-    fn gave_up(&self, app: &AppHandle) {
-        notify(app, "Firn AI's backend stopped", "It failed several times. Quit and restart Firn AI.");
-    }
+    let state = backend.tray_state();
+    *app.state::<Prefs>().0.lock().unwrap() = state["prefs"].clone();
+    sync_autostart(app, &state["prefs"]);
+    tray::refresh(app, state);
 }
 
 fn notify(app: &AppHandle, title: &str, body: &str) {
@@ -139,14 +128,12 @@ fn spawn_set_prefs(app: &AppHandle, changes: Value) {
 
 /// Saved by the backend; autostart and the tray applied here.
 async fn set_app_prefs(app: &AppHandle, args: Value) -> Result<Value, String> {
-    let backend = app.state::<Backend>();
+    let backend = backend(app);
     let prefs = backend.call("set-app-prefs", args.clone()).await?;
     if args[0].get("openAtLogin").is_some() {
         sync_autostart(app, &prefs);
     }
-    if let Ok(state) = backend.call("tray-state", json!([])).await {
-        tray::refresh(app, state);
-    }
+    tray::refresh(app, backend.tray_state());
     Ok(prefs)
 }
 
@@ -162,7 +149,7 @@ fn sync_autostart(app: &AppHandle, prefs: &Value) {
 }
 
 async fn set_key(app: &AppHandle, args: Vec<Value>) -> Result<Value, String> {
-    let backend = app.state::<Backend>();
+    let backend = backend(app);
     match args.first() {
         Some(Value::String(key)) => {
             let result = backend.call("set-key", json!([key])).await?;
@@ -183,7 +170,7 @@ async fn set_key(app: &AppHandle, args: Vec<Value>) -> Result<Value, String> {
 }
 
 async fn export_csv(app: &AppHandle, args: Vec<Value>) -> Result<Value, String> {
-    let backend = app.state::<Backend>();
+    let backend = backend(app);
     let file = backend.call("csv-file", json!([args.first().cloned().unwrap_or(Value::Null)])).await?;
     let (Some(filename), Some(text)) = (file["filename"].as_str(), file["text"].as_str()) else {
         return Ok(json!({ "ok": false, "error": "Nothing to export yet." }));
@@ -226,7 +213,7 @@ async fn api(app: AppHandle, webview: tauri::Webview, method: String, args: Vec<
     }
     match routes::route(&method) {
         None => Err(format!("Unknown method: {method}")),
-        Some(Route::Sidecar) => app.state::<Backend>().call(&method, Value::Array(args)).await,
+        Some(Route::Backend) => backend(&app).call(&method, Value::Array(args)).await,
         Some(Route::SetAppPrefs) => set_app_prefs(&app, Value::Array(args)).await,
         Some(Route::SetKey) => set_key(&app, args).await,
         Some(Route::ExportCsv) => export_csv(&app, args).await,
@@ -238,7 +225,6 @@ pub fn run() {
     let app = tauri::Builder::default()
         // First, so a second launch hands over before anything else starts.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| open_window(app)))
-        .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec![HIDDEN_FLAG])))
@@ -258,7 +244,7 @@ pub fn run() {
                     notify(app, "Firn AI is still running", &format!("Prices and alerts keep updating. Open it again or quit from the {place} icon."));
                     let app = app.clone();
                     tauri::async_runtime::spawn(async move {
-                        let _ = app.state::<Backend>().call("set-app-prefs", json!([{ "trayHintShown": true }])).await;
+                        let _ = backend(&app).call("set-app-prefs", json!([{ "trayHintShown": true }])).await;
                     });
                 }
             }
@@ -272,7 +258,9 @@ pub fn run() {
             });
             std::fs::create_dir_all(&data_dir)?;
             let demo = std::env::var("FINANCEAPP_DEMO").as_deref() == Ok("1");
-            app.manage(Backend::new(demo, data_dir, keys::available()));
+            let events = handle.clone();
+            let api = Backend::new(Config { data_dir, demo, keychain: keys::available() }, Arc::new(move |channel, payload| on_event(&events, channel, payload)));
+            app.manage(Api(api));
             app.manage(Prefs(Mutex::new(json!({ "closeToTray": true }))));
             app.manage(tray::Tray(Mutex::new(Default::default())));
 
@@ -284,10 +272,8 @@ pub fn run() {
             build_window(&handle, !hidden)?;
 
             tauri::async_runtime::spawn(async move {
-                if let Err(e) = Backend::start(&handle, &HOST, false).await {
-                    eprintln!("{e}");
-                    notify(&handle, "Firn AI couldn't start its backend", &e);
-                }
+                backend(&handle).start();
+                ready(&handle).await;
                 if carried.key_dropped {
                     notify(&handle, "Paste your Claude API key once more", "Firn AI moved to a new engine and can't read the saved key. Add it again in Settings; it's now kept in your system keychain.");
                 }
@@ -303,7 +289,7 @@ pub fn run() {
             api.prevent_exit();
         }
         RunEvent::Exit => {
-            tauri::async_runtime::block_on(app.state::<Backend>().shutdown());
+            backend(app).shutdown();
         }
         #[cfg(target_os = "macos")]
         RunEvent::Reopen { .. } => open_window(app),

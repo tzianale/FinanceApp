@@ -3,11 +3,11 @@
  * (tauri-driver + WebKitWebDriver, Linux). Every feature is exercised through
  * window.api in the real window; each page gets a screenshot.
  *
- *   tauri-driver &      # listens on 127.0.0.1:4444
+ *   XDG_CONFIG_HOME=<throwaway dir> FINANCEAPP_DEMO=1 FIRN_E2E_SAVE_PATH=<out>/export.csv tauri-driver &
  *   node scripts/e2e.mjs <path to debug build of firn> <output dir>
  *
- * Run the app against a throwaway config folder (XDG_CONFIG_HOME) with
- * FINANCEAPP_DEMO=1 and FIRN_E2E_SAVE_PATH set; this script sets both.
+ * The app inherits its environment from tauri-driver, so set the variables
+ * there: without them it runs on your real settings and TWS.
  */
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
@@ -20,7 +20,7 @@ mkdirSync(outDir, { recursive: true });
 const csvPath = join(outDir, "export.csv");
 const DRIVER = "http://127.0.0.1:4444";
 // FIRN_E2E_MODE=tws: against a running TWS paper account. Read-only: the checks that
-// could send an order (DayTrader, crash while it runs) are skipped.
+// could send an order (the DayTrader) are skipped.
 const TWS = process.env.FIRN_E2E_MODE === "tws";
 
 async function wd(method, path, body) {
@@ -313,17 +313,6 @@ try {
   await screenshot("8-about");
 
   await goTo("daytrader.html");
-  await check("backend crash: it restarts and the DayTrader comes back stopped", async () => {
-    await inPage("return api.daytrader.start({ symbols: ['AAPL'], brain: 'rules', intervalMin: 5 });");
-    execFileSync("pkill", ["-9", "-f", "firn-backend"]);
-    await sleep(500);
-    const s = await inPage("return api.getState();"); // waits while the backend restarts
-    expect(s.stocks.length > 0, "no state after restart");
-    const d = await inPage("return api.daytrader.get();");
-    expect(!d.running, "DayTrader resumed on its own");
-    const a = await inPage("return api.assistant.state();");
-    expect(a.configured, "key not handed over again from the keychain");
-  }, { demoOnly: true });
   await check("start at login writes an autostart entry with --hidden, and removes it", async () => {
     // The autostart library always uses ~/.config/autostart, whatever XDG_CONFIG_HOME says.
     const entry = join(homedir(), ".config", "autostart", "Firn AI.desktop");
