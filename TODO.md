@@ -4,7 +4,7 @@
 
 Goal: Firn AI ships as a single Rust app on Tauri 2: no Electron, no Node, no sidecar. Every `window.api` call is handled by Rust; the must-keep features work in demo mode and on TWS paper; the Node tests become cargo tests. The pages stay HTML/JS.
 
-1. [ ] **Tauri shell** with the Node backend as a temporary sidecar ([design](docs/superpowers/specs/2026-12-21-tauri-shell-design.md))
+1. [x] **Tauri shell** with the Node backend as a temporary sidecar ([design](docs/superpowers/specs/2026-12-21-tauri-shell-design.md))
 2. [ ] **Storage and simple parts in Rust:** settings and watchlist, CSV export, symbol formatting, demo feed
 3. [ ] **Trading in Rust:** paper-only order guard and order proposals (port their tests first)
 4. [ ] **IBKR feed in Rust:** `src/feeds/ibkr.mjs` on the ibapi crate or an own TWS client
@@ -31,4 +31,3 @@ Goal: Firn AI ships as a single Rust app on Tauri 2: no Electron, no Node, no si
 
 - [ ] Push local commits and tag a release (fixes Dependabot alert #213, cross-spawn)
 - [ ] Rename the GitHub repo to match Firn AI
-- [ ] Consider Tauri instead of Electron for a smaller app (not for speed)

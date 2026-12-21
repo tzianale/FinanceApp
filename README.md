@@ -72,6 +72,17 @@ npm test
 
 `npm run make` builds installers for your platform. Pushing a `v*` tag builds them for all three platforms and publishes a release.
 
+### Tauri build
+
+This branch also builds Firn AI on Tauri 2 (Rust shell, the backend as a Node sidecar for now, on the way to an all-Rust app). Needs Rust and, on Linux, WebKitGTK 4.1:
+
+```bash
+npm run build:sidecar
+npx tauri build --bundles deb,appimage
+```
+
+Settings carry over from the Electron app; the Claude API key is asked for once and then kept in the system keychain. Details, measurements and open points: [docs/tauri.md](docs/tauri.md).
+
 ## How it works
 
 The main process (`src/`) holds the watchlist, alerts and the IBKR connection (`src/feeds/ibkr.mjs`, over the TWS API with [@stoqey/ib](https://github.com/stoqey/ib)). Prices are buffered per symbol and sent to the window every 2 seconds. The window (`renderer/`) talks to the main process only through a small, sandboxed preload bridge.
