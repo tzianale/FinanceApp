@@ -7,6 +7,7 @@ pub mod activity;
 pub mod csv;
 pub mod feed;
 pub mod history;
+pub mod manager;
 pub mod options;
 pub mod portfolio;
 pub mod scanner;
