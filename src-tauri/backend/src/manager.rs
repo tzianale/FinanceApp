@@ -595,6 +595,15 @@ impl Manager {
     // ---- Trading ---------------------------------------------------------
 
     /// The account orders go to: the only one, or the only paper account among several.
+    /// Trading hours of a market, from the first watchlist stock on it that has them.
+    pub fn market_hours(&self, market: &str) -> Option<crate::sessions::Hours> {
+        let s = self.state.lock().unwrap();
+        s.stocks
+            .iter()
+            .filter(|stock| market_of_symbol(&stock.symbol) == market)
+            .find_map(|stock| stock.details.as_ref().and_then(|d| serde_json::from_value(d["hours"].clone()).ok()))
+    }
+
     pub fn trading_account(&self) -> Option<Account> {
         let s = self.state.lock().unwrap();
         trading_account_of(s.accounts.as_deref().unwrap_or(&[]))

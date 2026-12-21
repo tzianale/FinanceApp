@@ -5,7 +5,7 @@ description = "Firn AI"
 authors = ["Alexis Tziantopoulos"]
 license = "MIT"
 edition = "2021"
-rust-version = "1.88"
+rust-version = "1.94"
 
 [workspace]
 members = [".", "backend"]

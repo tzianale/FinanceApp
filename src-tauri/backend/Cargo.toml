@@ -5,7 +5,7 @@ description = "Firn AI's backend: watchlist, feeds, trading guard, Claude and th
 authors = ["Alexis Tziantopoulos"]
 license = "MIT"
 edition = "2021"
-rust-version = "1.88"
+rust-version = "1.94"
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
@@ -22,7 +22,10 @@ reqwest = { version = "0.12", default-features = false, features = ["json", "str
 url = "2"
 ibapi = { version = "6.2", default-features = false, features = ["async"] }
 time = "0.3"
+schemars = "1.2.3"
+anthropic = { version = "0.3", features = ["schemars"] }
 
 [dev-dependencies]
+anthropic = { version = "0.3", features = ["test-util", "schemars"] }
 tempfile = "3"
 tokio = { version = "1", features = ["test-util", "macros", "rt"] }
