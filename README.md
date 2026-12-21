@@ -1,16 +1,16 @@
-# Firn
+# Firn AI
 
-A desktop stock watchlist, portfolio and charting app for Interactive Brokers accounts, styled like an alpine lift status board. Built with Electron and Tailwind CSS.
+An AI trading desk for Interactive Brokers: watchlist, portfolio, charts and option chains, with Claude as assistant, options scout and day trader on your paper account. Styled like an alpine lift status board; built with Electron and Tailwind CSS.
 
-![Firn watchlist](docs/screenshot.png)
+![Firn AI watchlist](docs/screenshot.png)
 
 ## Download
 
 Get the latest version from [Releases](https://github.com/tzianale/FinanceApp/releases/latest):
 
-- **Windows:** `Firn-…Setup.exe`
-- **macOS:** `Firn-darwin-arm64-….zip` for Apple Silicon, `darwin-x64` for Intel. The app isn't signed, so right-click it and choose **Open** the first time.
-- **Linux:** `firn_…_amd64.deb` for Debian and Ubuntu, or `Firn-linux-x64-….zip` for any distribution
+- **Windows:** `Firn.AI-…Setup.exe`
+- **macOS:** `Firn.AI-darwin-arm64-….zip` for Apple Silicon, `darwin-x64` for Intel. The app isn't signed, so right-click it and choose **Open** the first time.
+- **Linux:** `firn_…_amd64.deb` for Debian and Ubuntu, or `Firn.AI-linux-x64-….zip` for any distribution
 
 ## Features
 

@@ -1,5 +1,5 @@
 ---
-name: Firn
+name: Firn AI
 world: alpine lift board (own)
 mode: operate
 ---

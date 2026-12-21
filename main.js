@@ -84,7 +84,7 @@ function quit() {
 
 function createMainWindow() {
   const win = new BrowserWindow({
-    title: "Firn",
+    title: "Firn AI",
     icon: path.join(ASSETS, "icon.png"),
     width: 1100,
     height: 720,
@@ -131,7 +131,7 @@ function showTrayHintOnce() {
   manager.setAppPrefs({ trayHintShown: true });
   const where = isMac ? "menu bar" : "system tray";
   const hint = new Notification({
-    title: "Firn is still running",
+    title: "Firn AI is still running",
     body: `Prices and alerts keep updating. Open it again or quit from the ${where} icon.`,
   });
   hint.on("click", openWindow);

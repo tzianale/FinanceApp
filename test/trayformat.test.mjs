@@ -26,7 +26,7 @@ test("long watchlists are cut off with a count", () => {
 
 test("the tooltip lists the status and the first stocks", () => {
   const text = tooltip([stock("AAPL", 1), stock("B", 2), stock("C", 3), stock("D", 4), stock("E", 5)], "Live prices");
-  assert.deepEqual(text.split("\n").slice(0, 3), ["Firn", "Live prices", "AAPL  1.00 USD"]);
+  assert.deepEqual(text.split("\n").slice(0, 3), ["Firn AI", "Live prices", "AAPL  1.00 USD"]);
   assert.ok(text.endsWith("and 1 more"));
 });
 

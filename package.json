@@ -1,6 +1,6 @@
 {
   "name": "firn",
-  "productName": "Firn",
+  "productName": "Firn AI",
   "version": "1.14.0",
   "description": "Desktop stock watchlist, portfolio and price charts with live data from Interactive Brokers",
   "type": "module",
