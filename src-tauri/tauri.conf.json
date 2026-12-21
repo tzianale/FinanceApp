@@ -5,8 +5,7 @@
   "version": "1.14.0",
   "identifier": "ai.firn.desktop",
   "build": {
-    "frontendDist": "../renderer",
-    "beforeBuildCommand": "npm run build:css"
+    "frontendDist": "../renderer"
   },
   "app": {
     "withGlobalTauri": true,

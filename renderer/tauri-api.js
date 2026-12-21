@@ -1,7 +1,6 @@
-// window.api for the Tauri build: the same shape as preload.cjs, on top of
-// Tauri's global API (@tauri-apps/api, exposed by withGlobalTauri). Every call
-// goes to the one `api` command; push events arrive as Tauri events.
-// In Electron the preload already set window.api, and this does nothing.
+// window.api for the pages, on top of Tauri's global API (@tauri-apps/api,
+// exposed by withGlobalTauri). Every call goes to the one `api` command;
+// push events arrive as Tauri events.
 (() => {
   if (window.api || !window.__TAURI__) return;
   const { core, event } = window.__TAURI__;
@@ -10,7 +9,7 @@
     core.invoke("api", { method, args: args.map((a) => (a === undefined ? null : a)) }).catch((error) => {
       throw error instanceof Error ? error : new Error(String(error));
     });
-  // Returns a function that stops listening, like daytrader.onUpdate in the preload.
+  // Returns a function that stops listening.
   const on = (channel) => (callback) => {
     const pending = event.listen(channel, (e) => callback(e.payload));
     return () => pending.then((unlisten) => unlisten());

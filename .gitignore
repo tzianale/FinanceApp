@@ -1,10 +1,7 @@
 node_modules/
-out/
 .impeccable/review/
 .impeccable/mocks/
 .impeccable/questions/
 .impeccable/config.local.json
-src-tauri/binaries/
 src-tauri/target/
 src-tauri/gen/
-dist-sidecar/

@@ -58,15 +58,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_preload_channel_has_a_route() {
-        let preload = include_str!("../../preload.cjs");
+    fn every_page_method_has_a_route() {
+        let api = include_str!("../../renderer/tauri-api.js");
         let mut count = 0;
-        for part in preload.split("ipcRenderer.invoke(\"").skip(1) {
-            let channel = &part[..part.find('"').unwrap()];
-            assert!(route(channel).is_some(), "no route for {channel}");
+        for part in api.split("call(\"").skip(1) {
+            let method = &part[..part.find('"').unwrap()];
+            assert!(route(method).is_some(), "no route for {method}");
             count += 1;
         }
-        assert_eq!(count, 29, "preload.cjs gained or lost a channel");
+        assert_eq!(count, 29, "tauri-api.js gained or lost a method");
     }
 
     #[test]

@@ -2,57 +2,23 @@
   "name": "firn",
   "productName": "Firn AI",
   "version": "1.14.0",
-  "description": "Desktop stock watchlist, portfolio and price charts with live data from Interactive Brokers",
+  "private": true,
+  "description": "Dev tools for Firn AI: the stylesheet, page tests and end-to-end checks. The app itself is Rust (src-tauri).",
   "type": "module",
-  "main": "main.js",
   "scripts": {
-    "start": "npm run build:css && electron-forge start",
-    "demo": "npm run build:css && FINANCEAPP_DEMO=1 electron-forge start",
     "build:css": "tailwindcss -c tailwind.config.cjs -i renderer/input.css -o renderer/output.css --minify",
     "watch:css": "tailwindcss -c tailwind.config.cjs -i renderer/input.css -o renderer/output.css --watch",
     "test": "node --test --test-timeout=10000",
-    "package": "npm run build:css && electron-forge package",
-    "make": "npm run build:css && electron-forge make",
-    "build:sidecar": "node scripts/build-sidecar.mjs",
-    "tauri": "tauri"
+    "e2e": "node scripts/e2e.mjs"
   },
   "repository": {
     "type": "git",
     "url": "https://github.com/tzianale/FinanceApp.git"
   },
-  "keywords": [
-    "electron",
-    "ibkr",
-    "interactive-brokers",
-    "portfolio",
-    "price-alerts",
-    "stocks",
-    "tailwindcss",
-    "tws-api"
-  ],
   "author": "Alexis Tziantopoulos",
   "license": "MIT",
   "devDependencies": {
-    "@electron-forge/cli": "^8.1.2",
-    "@electron-forge/maker-deb": "^8.1.2",
-    "@electron-forge/maker-squirrel": "^8.1.2",
-    "@electron-forge/maker-zip": "^8.1.2",
-    "@electron-forge/plugin-auto-unpack-natives": "^8.1.2",
-    "@electron-forge/plugin-fuses": "^8.1.2",
-    "@electron/fuses": "^2.1.3",
-    "@tauri-apps/cli": "^2.13.1",
-    "electron": "^45.8.2",
-    "esbuild": "^0.28.2",
-    "postject": "^1.0.0-alpha.6",
     "tailwindcss": "^3.4.19"
-  },
-  "dependencies": {
-    "@anthropic-ai/sdk": "^1.23.0",
-    "@stoqey/ib": "1.6.15",
-    "conf": "^16.0.0",
-    "electron-squirrel-startup": "^1.0.1",
-    "electron-store": "^12.0.0",
-    "rxjs": "^7.8.2"
   },
   "engines": {
     "node": ">=22.13"

@@ -10,7 +10,7 @@
 
 web
 
-(Electron desktop app for Windows, macOS and Linux; the UI is HTML/CSS in a sandboxed renderer.)
+(Rust desktop app on Tauri 2 for Windows, macOS and Linux; the UI is HTML/CSS in the system web view.)
 
 ## Users
 

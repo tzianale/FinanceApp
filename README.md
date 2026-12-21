@@ -1,6 +1,6 @@
 # Firn AI
 
-An AI trading desk for Interactive Brokers: watchlist, portfolio, charts and option chains, with Claude as assistant, options scout and day trader on your paper account. Styled like an alpine lift status board; built with Electron and Tailwind CSS.
+An AI trading desk for Interactive Brokers: watchlist, portfolio, charts and option chains, with Claude as assistant, options scout and day trader on your paper account. Styled like an alpine lift status board; built in Rust on Tauri 2, with Tailwind CSS.
 
 ![Firn AI watchlist](docs/screenshot.png)
 
@@ -8,9 +8,11 @@ An AI trading desk for Interactive Brokers: watchlist, portfolio, charts and opt
 
 Get the latest version from [Releases](https://github.com/tzianale/FinanceApp/releases/latest):
 
-- **Windows:** `Firn.AI-…Setup.exe`
-- **macOS:** `Firn.AI-darwin-arm64-….zip` for Apple Silicon, `darwin-x64` for Intel. The app isn't signed, so right-click it and choose **Open** the first time.
-- **Linux:** `firn_…_amd64.deb` for Debian and Ubuntu, or `Firn.AI-linux-x64-….zip` for any distribution
+- **Windows:** `Firn.AI_…_x64-setup.exe` or the `.msi`
+- **macOS:** `Firn.AI_…_aarch64.dmg` for Apple Silicon, `x64.dmg` for Intel. The app isn't signed, so right-click it and choose **Open** the first time.
+- **Linux:** `Firn.AI_…_amd64.deb` for Debian and Ubuntu, or the `.AppImage` for any distribution
+
+Settings carry over from the earlier Electron versions. Paste your Claude API key once more; it's now kept in the system keychain.
 
 ## Features
 
@@ -55,41 +57,30 @@ Get the latest version from [Releases](https://github.com/tzianale/FinanceApp/re
 2. Under API settings, turn on **Enable ActiveX and Socket Clients** and **Read-Only API**.
 3. In the app's Settings, pick the matching port (TWS paper 7497, live 7496; IB Gateway paper 4002, live 4001).
 
-No IBKR account? `npm run demo` shows the app with simulated prices and a sample portfolio.
+No IBKR account? Start it with `FINANCEAPP_DEMO=1` for simulated prices and a sample portfolio.
 
 For the Assistant, paste an Anthropic API key (from the [Claude Console](https://platform.claude.com)) under Settings. Your questions and the data Claude looks up are sent to Anthropic; nothing is sent until you ask.
 
 ## Run from source
 
-Needs Node.js 22.13 or later.
+Needs Rust 1.94 or later and, on Linux, WebKitGTK 4.1 (`libwebkit2gtk-4.1-dev`, `libayatana-appindicator3-dev`, `librsvg2-dev`).
 
 ```bash
-npm install
-npm start       # connects to TWS or IB Gateway
-npm run demo    # simulated data
-npm test
+cd src-tauri
+cargo run                          # connects to TWS or IB Gateway
+FINANCEAPP_DEMO=1 cargo run        # simulated data
+cargo test --workspace
+cargo install tauri-cli --locked && cargo tauri build
 ```
 
-`npm run make` builds installers for your platform. Pushing a `v*` tag builds them for all three platforms and publishes a release.
-
-### Tauri build
-
-This branch also builds Firn AI on Tauri 2 (Rust shell, the backend as a Node sidecar for now, on the way to an all-Rust app). Needs Rust and, on Linux, WebKitGTK 4.1:
-
-```bash
-npm run build:sidecar
-npx tauri build --bundles deb,appimage
-```
-
-Settings carry over from the Electron app; the Claude API key is asked for once and then kept in the system keychain. Details, measurements and open points: [docs/tauri.md](docs/tauri.md).
+Pushing a `v*` tag builds installers for all three platforms and publishes a release. Node is only needed to rebuild the stylesheet (`npm run build:css`) and for the page tests and end-to-end checks. Details and measurements: [docs/tauri.md](docs/tauri.md).
 
 ## How it works
 
-The main process (`src/`) holds the watchlist, alerts and the IBKR connection (`src/feeds/ibkr.mjs`, over the TWS API with [@stoqey/ib](https://github.com/stoqey/ib)). Prices are buffered per symbol and sent to the window every 2 seconds. The window (`renderer/`) talks to the main process only through a small, sandboxed preload bridge.
-
-The Assistant (`src/assistant.mjs`) runs in the main process with the [Anthropic SDK](https://github.com/anthropics/anthropic-sdk-typescript): a streaming tool-use loop over read-only tools (watchlist, portfolio, orders and trades, price history, search, scanner). The key is encrypted with the system keychain through Electron's `safeStorage`.
-
-Orders go through one path (`src/trading/`): a source proposes, `guard.mjs` checks the proposal against your limits (paper account, value per order and per day, price near the market, no short selling), and `proposals.mjs` sends it only when you confirm. Claude is the first source; your own bots or models will plug into the same `propose()` call, so they get the same checks and the same confirmation step. See [docs/bots.md](docs/bots.md).
+- **Backend** (`src-tauri/backend`): the watchlist, alerts and the IBKR connection, over the TWS API with [ibapi](https://crates.io/crates/ibapi). Prices are buffered per symbol and sent to the window every 2 seconds.
+- **Shell** (`src-tauri/src`): the window, tray, notifications and the API key in the system keychain. The pages (`renderer/`) can call only one command, `api`.
+- **Claude** (`backend/src/claude`): the Assistant runs a streaming tool-use loop over read-only tools on Anthropic's [Rust SDK](https://crates.io/crates/anthropic).
+- **Orders** go through one path (`backend/src/trading`): a source proposes, the guard checks it against your limits (paper account, value per order and per day, price near the market, no short selling), and it's sent only when you confirm. Claude, the Options Scout and the DayTrader use the same path. See [docs/bots.md](docs/bots.md).
 
 ## License
 

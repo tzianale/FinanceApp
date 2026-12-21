@@ -8,7 +8,18 @@ permissions:
   contents: read
 
 jobs:
-  test:
+  # The app: the Rust backend and the Tauri shell.
+  rust:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install Tauri's Linux libraries
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev
+      - run: cargo test --workspace --manifest-path src-tauri/Cargo.toml
+
+  # The pages: their scripts, and the committed stylesheet matching its source.
+  pages:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -17,26 +28,5 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-        env:
-          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
       - run: npm test
-      - run: npm run build:css
-
-  # The Tauri shell: Rust tests (routing, page guard, settings carry-over).
-  rust:
-    runs-on: ubuntu-22.04
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - uses: dtolnay/rust-toolchain@stable
-      - name: Install Tauri's Linux libraries
-        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev
-      - run: npm ci
-        env:
-          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
-      # tauri-build needs the sidecar binary to exist.
-      - run: npm run build:sidecar
-      - run: cargo test --manifest-path src-tauri/Cargo.toml
+      - run: npm run build:css && git diff --exit-code renderer/output.css
