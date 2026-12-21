@@ -45,6 +45,14 @@ export default class StockManager extends EventEmitter {
     this.#save();
   }
 
+  getAppPrefs() {
+    return this.storage.getAppPrefs();
+  }
+
+  setAppPrefs(changes) {
+    return this.storage.setAppPrefs(changes);
+  }
+
   getSettings() {
     return { ...this.storage.getSettings(), hasKey: Boolean(this.storage.getAPIKey()), demo: this.demo };
   }

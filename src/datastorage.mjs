@@ -5,6 +5,10 @@ import Stock from "./stock.mjs";
 // TWS paper trading port; IB Gateway uses 4002 (paper) and 4001 (live), TWS live 7496.
 export const DEFAULT_IBKR = { host: "127.0.0.1", port: 7497, clientId: 17 };
 
+// closeToTray: closing the window keeps the app (and alerts) running in the tray.
+// trayHintShown: whether the "still running in the tray" notice was shown once.
+export const DEFAULT_APP_PREFS = { closeToTray: true, openAtLogin: false, trayHintShown: false };
+
 /**
  * Persists the watchlist, the price feed settings and the Finnhub API key.
  * The key is encrypted with the OS keychain when one is available.
@@ -50,6 +54,20 @@ export default class DataStorage {
 
   setSettings(settings) {
     this.store.set("settings", settings);
+  }
+
+  /** App behaviour, separate from the price feed so changing it doesn't reconnect. */
+  getAppPrefs() {
+    return { ...DEFAULT_APP_PREFS, ...this.store.get("appPrefs", {}) };
+  }
+
+  setAppPrefs(changes) {
+    const next = { ...this.getAppPrefs() };
+    for (const key of Object.keys(DEFAULT_APP_PREFS)) {
+      if (typeof changes?.[key] === "boolean") next[key] = changes[key];
+    }
+    this.store.set("appPrefs", next);
+    return next;
   }
 
   getAPIKey() {

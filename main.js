@@ -3,13 +3,37 @@ import { fileURLToPath } from "url";
 import { app, BrowserWindow, ipcMain, Notification, shell } from "electron";
 import squirrelStartup from "electron-squirrel-startup";
 import StockManager from "./src/stockmanager.mjs";
+import AppTray from "./src/tray.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const isMac = process.platform === "darwin";
 const isDemo = process.env.FINANCEAPP_DEMO === "1";
 const PAGES = new Set(["index.html", "portfolio.html", "settings.html", "about.html"]);
+const ASSETS = path.join(__dirname, "assets");
+// Electron can register login items on Windows and macOS only.
+const loginItemsSupported = process.platform === "win32" || isMac;
+
+/**
+ * Login item for "Start at login". On Windows, Squirrel installs each version
+ * in its own folder, so point at Squirrel's launcher one folder up, which always
+ * starts the newest version.
+ */
+function loginItem(openAtLogin) {
+  if (process.platform !== "win32") return { openAtLogin };
+  const exe = path.basename(process.execPath);
+  return { openAtLogin, path: path.resolve(path.dirname(process.execPath), "..", exe), args: ["--hidden"] };
+}
+
+/** Started at login: stay in the tray instead of opening the window. */
+function wasStartedAtLogin() {
+  if (process.argv.includes("--hidden")) return true;
+  return isMac && app.getLoginItemSettings().wasOpenedAtLogin === true;
+}
 
 let manager;
+let tray = null;
+let mainWindow = null;
+let quitting = false;
 
 function broadcast(channel, payload) {
   for (const win of BrowserWindow.getAllWindows()) {
@@ -17,9 +41,26 @@ function broadcast(channel, payload) {
   }
 }
 
+/** Shows the window, creating it if it was closed. */
+function openWindow() {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    mainWindow = createMainWindow();
+    return;
+  }
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+}
+
+function quit() {
+  quitting = true;
+  app.quit();
+}
+
 function createMainWindow() {
   const win = new BrowserWindow({
     title: "Finance App",
+    icon: path.join(ASSETS, "icon.png"),
     width: 1100,
     height: 720,
     minWidth: 720,
@@ -49,8 +90,39 @@ function createMainWindow() {
     }
   });
 
+  // With the tray on, closing the window hides it so prices and alerts keep running.
+  win.on("close", (event) => {
+    if (quitting || !tray || !manager.getAppPrefs().closeToTray) return;
+    event.preventDefault();
+    win.hide();
+    showTrayHintOnce();
+  });
+
   win.loadFile(path.join(__dirname, "renderer", "index.html"));
   return win;
+}
+
+function showTrayHintOnce() {
+  if (manager.getAppPrefs().trayHintShown || !Notification.isSupported()) return;
+  manager.setAppPrefs({ trayHintShown: true });
+  const where = isMac ? "menu bar" : "system tray";
+  const hint = new Notification({
+    title: "Finance App is still running",
+    body: `Prices and alerts keep updating. Open it again or quit from the ${where} icon.`,
+  });
+  hint.on("click", openWindow);
+  hint.show();
+}
+
+/** Saves app preferences and applies the ones that need the OS. */
+function setAppPrefs(changes) {
+  const prefs = manager.setAppPrefs(changes);
+  if (loginItemsSupported && "openAtLogin" in changes) {
+    app.setLoginItemSettings(loginItem(prefs.openAtLogin));
+  }
+  tray?.refreshPrefs();
+  broadcast("app-prefs", prefs);
+  return prefs;
 }
 
 function showAlert({ symbol, kind, threshold, price, currency }) {
@@ -60,12 +132,7 @@ function showAlert({ symbol, kind, threshold, price, currency }) {
     title: `${symbol} is ${kind} ${money(threshold)}`,
     body: `Now ${money(price)}.`,
   });
-  notification.on("click", () => {
-    const [win] = BrowserWindow.getAllWindows();
-    if (!win) return;
-    if (win.isMinimized()) win.restore();
-    win.focus();
-  });
+  notification.on("click", openWindow);
   notification.show();
 }
 
@@ -74,7 +141,10 @@ function registerIpc() {
     stocks: manager.getStocks(),
     status: manager.status,
     settings: manager.getSettings(),
+    appPrefs: manager.getAppPrefs(),
+    loginItemsSupported,
   }));
+  ipcMain.handle("set-app-prefs", (_event, changes) => setAppPrefs(changes));
   ipcMain.handle("add-stock", (_event, symbol) => manager.addStock(symbol));
   ipcMain.handle("remove-stock", (_event, symbol) => manager.removeStock(symbol));
   ipcMain.handle("update-settings", (_event, changes) => manager.updateSettings(changes));
@@ -86,32 +156,52 @@ function registerIpc() {
 if (squirrelStartup || !app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on("second-instance", () => {
-    const [win] = BrowserWindow.getAllWindows();
-    if (win) {
-      if (win.isMinimized()) win.restore();
-      win.focus();
-    }
-  });
+  app.on("second-instance", openWindow);
 
   app.whenReady().then(() => {
     manager = new StockManager({ demo: isDemo });
-    manager.on("updated", (stocks) => broadcast("stock-update", stocks));
-    manager.on("status", (state) => broadcast("status", state));
+    manager.on("updated", (stocks) => {
+      broadcast("stock-update", stocks);
+      tray?.update({ stocks });
+    });
+    manager.on("status", (state) => {
+      broadcast("status", state);
+      tray?.update({ status: state });
+    });
     manager.on("portfolio", (portfolio) => broadcast("portfolio-update", portfolio));
     manager.on("alert", showAlert);
     registerIpc();
     manager.start();
-    createMainWindow();
 
-    app.on("activate", () => {
-      if (BrowserWindow.getAllWindows().length === 0) createMainWindow();
-    });
+    try {
+      tray = new AppTray({
+        assetsDir: ASSETS,
+        onOpen: openWindow,
+        onQuit: quit,
+        getPrefs: () => manager.getAppPrefs(),
+        setPrefs: setAppPrefs,
+        loginItemsSupported,
+      });
+      tray.update({ stocks: manager.getStocks(), status: manager.status });
+    } catch (error) {
+      // Some Linux desktops have no tray; the app then works like a normal window app.
+      console.warn("Tray unavailable:", error.message);
+      tray = null;
+    }
+
+    if (!tray || !wasStartedAtLogin()) openWindow();
+
+    app.on("activate", openWindow);
   });
 
-  app.on("before-quit", () => manager?.stop());
+  app.on("before-quit", () => {
+    quitting = true;
+    manager?.stop();
+    tray?.destroy();
+  });
 
   app.on("window-all-closed", () => {
-    if (!isMac) app.quit();
+    // Reached only when the window really closed (tray off, or quitting).
+    if (!isMac || !tray) app.quit();
   });
 }

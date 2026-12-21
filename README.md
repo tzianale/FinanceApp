@@ -18,6 +18,7 @@ Get the latest version from [Releases](https://github.com/tzianale/FinanceApp/re
 - **Day change** against the previous close, and a price chart per stock
 - **Portfolio** of your IBKR positions with market value and unrealized profit/loss, totalled per currency
 - **Price alerts** as desktop notifications when a stock rises or falls past your price
+- **Tray icon** with your watchlist at a glance; closing the window keeps prices and alerts running
 - Delayed prices without a market data subscription, clearly marked
 - **Finnhub** as an alternative feed: free API key, US stocks and crypto
 - Open or closed status for New York, London, Zurich and Tokyo

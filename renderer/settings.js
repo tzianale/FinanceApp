@@ -71,3 +71,20 @@ form.addEventListener("submit", async (event) => {
 });
 
 window.api.getState().then(({ settings }) => fill(settings));
+
+// App preferences save on change and stay in sync with the tray menu.
+const closeToTray = document.getElementById("close-to-tray");
+const openAtLogin = document.getElementById("open-at-login");
+
+function fillAppPrefs(prefs) {
+  closeToTray.checked = prefs.closeToTray;
+  openAtLogin.checked = prefs.openAtLogin;
+}
+
+closeToTray.addEventListener("change", () => window.api.setAppPrefs({ closeToTray: closeToTray.checked }));
+openAtLogin.addEventListener("change", () => window.api.setAppPrefs({ openAtLogin: openAtLogin.checked }));
+window.api.onAppPrefs(fillAppPrefs);
+window.api.getState().then(({ appPrefs, loginItemsSupported }) => {
+  fillAppPrefs(appPrefs);
+  document.getElementById("login-row").classList.toggle("hidden", !loginItemsSupported);
+});

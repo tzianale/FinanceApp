@@ -120,6 +120,24 @@
           <p id="save-state" class="text-sm text-slate-600" role="status"></p>
         </div>
       </form>
+
+      <section class="panel mt-6 flex flex-col gap-3" aria-labelledby="app-title">
+        <h2 id="app-title" class="text-lg font-semibold text-slate-900">App</h2>
+        <label class="flex cursor-pointer items-start gap-3">
+          <input id="close-to-tray" type="checkbox" class="mt-1 h-4 w-4 accent-brand" />
+          <span>
+            <span class="block font-semibold text-slate-800">Keep running when the window is closed</span>
+            <span class="block text-sm text-slate-600">Prices and alerts keep updating. Open or quit the app from its tray icon.</span>
+          </span>
+        </label>
+        <label id="login-row" class="flex cursor-pointer items-start gap-3">
+          <input id="open-at-login" type="checkbox" class="mt-1 h-4 w-4 accent-brand" />
+          <span>
+            <span class="block font-semibold text-slate-800">Start at login</span>
+            <span class="block text-sm text-slate-600">Starts quietly in the tray, so alerts work all day.</span>
+          </span>
+        </label>
+      </section>
     </main>
 
     <script src="settings.js"></script>
