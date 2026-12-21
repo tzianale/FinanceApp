@@ -84,7 +84,7 @@ export default class AppTray {
       : [{ label: "No stocks on your watchlist", enabled: false }];
 
     const template = [
-      { label: "Open Finance App", click: onOpen },
+      { label: "Open Firn", click: onOpen },
       { type: "separator" },
       ...stockItems,
       { type: "separator" },
@@ -105,7 +105,7 @@ export default class AppTray {
         click: (item) => setPrefs({ openAtLogin: item.checked }),
       });
     }
-    template.push({ type: "separator" }, { label: "Quit Finance App", click: onQuit });
+    template.push({ type: "separator" }, { label: "Quit Firn", click: onQuit });
     this.tray.setContextMenu(Menu.buildFromTemplate(template));
   }
 }

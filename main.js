@@ -5,6 +5,7 @@ import AssistantHost from "./src/assistanthost.mjs";
 import DayTrader from "./src/daytrader/session.mjs";
 import { rulesBrain, httpBrain } from "./src/daytrader/brains.mjs";
 import { writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { exportCsv } from "./src/csv.mjs";
 import { describeFill } from "./src/summary.mjs";
@@ -83,7 +84,7 @@ function quit() {
 
 function createMainWindow() {
   const win = new BrowserWindow({
-    title: "Finance App",
+    title: "Firn",
     icon: path.join(ASSETS, "icon.png"),
     width: 1100,
     height: 720,
@@ -130,7 +131,7 @@ function showTrayHintOnce() {
   manager.setAppPrefs({ trayHintShown: true });
   const where = isMac ? "menu bar" : "system tray";
   const hint = new Notification({
-    title: "Finance App is still running",
+    title: "Firn is still running",
     body: `Prices and alerts keep updating. Open it again or quit from the ${where} icon.`,
   });
   hint.on("click", openWindow);
@@ -234,6 +235,11 @@ function registerIpc() {
 }
 
 // The Windows installer launches the app while creating shortcuts.
+// The app was called "Finance App" before; keep using that settings folder
+// (watchlist, settings, API key, order history) when it exists.
+const LEGACY_DATA = path.join(app.getPath("appData"), "Finance App");
+if (existsSync(LEGACY_DATA)) app.setPath("userData", LEGACY_DATA);
+
 if (squirrelStartup || !app.requestSingleInstanceLock()) {
   app.quit();
 } else {

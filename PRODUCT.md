@@ -43,7 +43,7 @@ A calm, read-only companion to TWS: it shows what matters from the account and n
 
 ## Brand Commitments
 
-- Name: Finance App. Existing chart-arrow app icon in `assets/` (may be redrawn to match a new identity).
+- Name: Firn (formerly Finance App). Existing chart-arrow app icon in `assets/` (may be redrawn to match a new identity).
 - The owner judged the previous look (blue gradient, glassy white cards) as "screaming AI" and asked for a distinctive identity. *(binding)*
 
 ## Evidence on Hand

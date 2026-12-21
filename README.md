@@ -1,16 +1,16 @@
-# Finance App
+# Firn
 
 A desktop stock watchlist, portfolio and charting app for Interactive Brokers accounts, styled like an alpine lift status board. Built with Electron and Tailwind CSS.
 
-![Finance App watchlist](docs/screenshot.png)
+![Firn watchlist](docs/screenshot.png)
 
 ## Download
 
 Get the latest version from [Releases](https://github.com/tzianale/FinanceApp/releases/latest):
 
-- **Windows:** `Finance.App-…Setup.exe`
-- **macOS:** `Finance.App-darwin-arm64-….zip` for Apple Silicon, `darwin-x64` for Intel. The app isn't signed, so right-click it and choose **Open** the first time.
-- **Linux:** `financeapp_…_amd64.deb` for Debian and Ubuntu, or `Finance.App-linux-x64-….zip` for any distribution
+- **Windows:** `Firn-…Setup.exe`
+- **macOS:** `Firn-darwin-arm64-….zip` for Apple Silicon, `darwin-x64` for Intel. The app isn't signed, so right-click it and choose **Open** the first time.
+- **Linux:** `firn_…_amd64.deb` for Debian and Ubuntu, or `Firn-linux-x64-….zip` for any distribution
 
 ## Features
 

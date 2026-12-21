@@ -15,7 +15,7 @@ test("exports name the file by kind and day, and skip empty lists", () => {
     activity: { trades: [], orders: [] },
   };
   const out = exportCsv("positions", portfolio, new Date("2026-12-21T10:00:00Z"));
-  assert.equal(out.filename, "financeapp-positions-2026-12-21.csv");
+  assert.equal(out.filename, "firn-positions-2026-12-21.csv");
   assert.match(out.text, /^Account,Symbol,Name,Type,Currency,Quantity/);
   assert.match(out.text, /\r\nU1,AAPL,,,USD,5,,200,1000,/);
   assert.equal(exportCsv("trades", portfolio), null);

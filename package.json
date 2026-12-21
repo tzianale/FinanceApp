@@ -1,6 +1,6 @@
 {
-  "name": "financeapp",
-  "productName": "Finance App",
+  "name": "firn",
+  "productName": "Firn",
   "version": "1.14.0",
   "description": "Desktop stock watchlist, portfolio and price charts with live data from Interactive Brokers",
   "type": "module",

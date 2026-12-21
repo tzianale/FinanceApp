@@ -26,7 +26,7 @@ export function menuStockLines(stocks) {
 export function tooltip(stocks, statusLabel) {
   const lines = stocks.slice(0, MAX_TOOLTIP_STOCKS).map(stockLine);
   if (stocks.length > MAX_TOOLTIP_STOCKS) lines.push(`and ${stocks.length - MAX_TOOLTIP_STOCKS} more`);
-  return ["Finance App", statusLabel, ...lines].filter(Boolean).join("\n");
+  return ["Firn", statusLabel, ...lines].filter(Boolean).join("\n");
 }
 
 /** Short text next to the macOS menu bar icon: the first stock's change. */

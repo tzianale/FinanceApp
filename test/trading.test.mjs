@@ -80,7 +80,7 @@ test("propose, confirm, fill: only confirm reaches the broker", async () => {
 
   const sent = await book.confirm(proposal.id);
   assert.ok(sent.ok);
-  assert.deepEqual(broker.sent[0], { kind: "stock", symbol: "AAPL", side: "buy", quantity: 4, limitPrice: 229.5, tif: "DAY", legs: null, multiplier: null, account: "DU123456", ref: `financeapp:${proposal.id.slice(0, 8)}` });
+  assert.deepEqual(broker.sent[0], { kind: "stock", symbol: "AAPL", side: "buy", quantity: 4, limitPrice: 229.5, tif: "DAY", legs: null, multiplier: null, account: "DU123456", ref: `firn:${proposal.id.slice(0, 8)}` });
   assert.equal(book.get(proposal.id).status, "sending");
   assert.equal((await book.confirm(proposal.id)).ok, false, "can't be sent twice");
 

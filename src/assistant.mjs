@@ -21,7 +21,7 @@ const FALLBACK_MODELS = new Set(["claude-opus-5-5", "claude-sonnet-5-5"]);
 const MAX_TURNS = 12; // model calls per question, so a confused loop can't run up a bill
 const MAX_RETRIES = 2; // re-tries of one turn whose stream broke off
 
-const SYSTEM = `You are the assistant inside Finance App, a desktop app that shows a stock watchlist and an Interactive Brokers (IBKR) account. You answer the user's questions about their watchlist, positions, orders, trades and the markets, using the tools to look up current data.
+const SYSTEM = `You are the assistant inside Firn, a desktop app that shows a stock watchlist and an Interactive Brokers (IBKR) account. You answer the user's questions about their watchlist, positions, orders, trades and the markets, using the tools to look up current data.
 
 How to work:
 - Look data up with the tools rather than guessing; numbers change by the second. Say which figures are delayed or closing prices when the data marks them so.

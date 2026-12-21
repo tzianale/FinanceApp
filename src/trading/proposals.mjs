@@ -124,7 +124,7 @@ export default class ProposalBook extends EventEmitter {
       p.orderId = await broker.submitOrder({
         kind: p.kind ?? "stock", symbol: p.symbol, side: p.side, quantity: p.quantity, limitPrice: p.limitPrice, tif: p.tif,
         legs: p.legs ?? null, multiplier: p.multiplier ?? null,
-        account: ctx.account.id, ref: `financeapp:${p.id.slice(0, 8)}`,
+        account: ctx.account.id, ref: `firn:${p.id.slice(0, 8)}`,
       });
       this.#save("sent", p);
       return { ok: true, proposal: p };

@@ -62,5 +62,5 @@ export function exportCsv(kind, portfolio, date = new Date()) {
   const rows = spec.rows(portfolio);
   if (!rows.length) return null;
   const day = date.toISOString().slice(0, 10);
-  return { filename: `financeapp-${spec.name}-${day}.csv`, text: toCsv(rows, spec.columns) };
+  return { filename: `firn-${spec.name}-${day}.csv`, text: toCsv(rows, spec.columns) };
 }

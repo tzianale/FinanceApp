@@ -7,7 +7,7 @@
       http-equiv="Content-Security-Policy"
       content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:"
     />
-    <title>DayTrader · Finance App</title>
+    <title>DayTrader · Firn</title>
     <link href="./output.css" rel="stylesheet" />
   </head>
   <body>
@@ -15,7 +15,7 @@
       <div class="topbar-inner">
         <div class="brand">
           <img src="./icon.svg" alt="" class="h-7 w-7 rounded-[3px]" />
-          <span class="max-md:sr-only">Finance App</span>
+          <span class="max-md:sr-only">Firn</span>
         </div>
         <nav class="flex items-stretch" aria-label="Main">
           <a href="index.html" class="nav-link">Watchlist</a>
@@ -55,6 +55,13 @@
           <fieldset>
             <legend class="mb-2 text-sm font-semibold text-granite-700">Stocks (up to five)</legend>
             <div id="dt-symbols" class="flex flex-wrap gap-2"></div>
+            <p id="dt-symbols-empty" class="hidden text-granite-700">Your watchlist is empty. Add the stocks to trade:</p>
+            <div class="mt-3 flex flex-wrap items-center gap-2">
+              <label for="dt-add" class="sr-only">Add a stock to the watchlist</label>
+              <input id="dt-add" class="field w-40 uppercase" placeholder="AAPL" spellcheck="false" autocomplete="off" />
+              <button id="dt-add-btn" type="button" class="btn-quiet">Add to watchlist</button>
+              <p id="dt-add-error" class="text-sm text-red-700" role="status"></p>
+            </div>
           </fieldset>
           <div class="flex flex-wrap gap-x-6 gap-y-4">
             <fieldset>

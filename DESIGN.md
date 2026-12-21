@@ -1,5 +1,5 @@
 ---
-name: Finance App
+name: Firn
 world: alpine lift board (own)
 mode: operate
 ---

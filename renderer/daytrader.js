@@ -55,7 +55,32 @@ function paintSetupExtras() {
   }
 }
 
+async function addSymbol() {
+  const symbol = $("dt-add").value.trim().toUpperCase();
+  if (!symbol) return;
+  $("dt-add-error").textContent = "";
+  const result = await window.api.addStock(symbol);
+  if (!result.ok) {
+    $("dt-add-error").textContent = result.error;
+    return;
+  }
+  $("dt-add").value = "";
+  stockList = (await window.api.getState()).stocks;
+  const added = stockList.find((s) => s.symbol === symbol || s.symbol.endsWith(`:${symbol}`))?.symbol ?? symbol;
+  if (selected.size < 5) selected.add(added);
+  paintSymbols();
+  paintSetupExtras();
+}
+$("dt-add-btn").addEventListener("click", addSymbol);
+$("dt-add").addEventListener("keydown", (event) => {
+  if (event.key === "Enter") {
+    event.preventDefault();
+    addSymbol();
+  }
+});
+
 function paintSymbols() {
+  $("dt-symbols-empty").classList.toggle("hidden", stockList.length > 0);
   els.symbols.replaceChildren(
     ...stockList.map((s) => {
       const b = el("button", "pill border px-3 py-1.5 text-sm", s.symbol);
@@ -188,6 +213,11 @@ els.now.addEventListener("click", async () => {
 });
 
 window.api.onStatus((s) => paintStatus(els.status, s));
+window.api.onStockUpdate((stocks) => {
+  const changed = stocks.map((s) => s.symbol).join() !== stockList.map((s) => s.symbol).join();
+  stockList = stocks;
+  if (changed) paintSymbols();
+});
 window.api.daytrader.onUpdate((s) => {
   state = s;
   paintState();
