@@ -138,6 +138,10 @@ function fillCard(card, stock) {
     updated = "Saved price. Waiting for a new trade.";
   }
   card.querySelector(".updated").textContent = updated;
+  const company = card.querySelector(".company");
+  const name = stock.details?.company?.name;
+  company.textContent = name ?? "";
+  company.classList.toggle("hidden", !name);
 
   const line = card.querySelector(".alert-line");
   line.classList.toggle("hidden", !stock.alert);
@@ -226,6 +230,19 @@ function renderStocks(stocks) {
   els.empty.classList.toggle("hidden", stocks.length > 0);
   els.board.classList.toggle("hidden", stocks.length === 0);
   els.count.textContent = stocks.length ? `${stocks.length} ${stocks.length === 1 ? "stock" : "stocks"}` : "";
+  paintMarkets();
+}
+
+/** Markets panel with IBKR's real sessions from the first watchlist stock on each market. */
+function paintMarkets() {
+  const live = {};
+  const keys = [];
+  for (const stock of latest.values()) {
+    const key = marketKeyOf(stock.symbol);
+    keys.push(key);
+    if (!live[key] && stock.details?.hours) live[key] = stock.details.hours;
+  }
+  renderMarkets(live, keys);
 }
 
 function showError(message) {
@@ -268,5 +285,5 @@ window.api.getState().then((state) => {
   renderStatus(status);
 });
 
-renderMarkets();
-setInterval(renderMarkets, 30000);
+paintMarkets();
+setInterval(paintMarkets, 30000);

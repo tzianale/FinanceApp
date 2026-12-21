@@ -26,6 +26,7 @@ class FakeTws extends EventEmitter {
   cancelPnLSingle(reqId) { this.calls.push(["cancelPnLSingle", reqId]); }
   reqExecutions(reqId) { this.calls.push(["reqExecutions", reqId]); }
   reqAllOpenOrders() { this.calls.push(["reqAllOpenOrders"]); }
+  reqContractDetails(reqId, contract) { this.calls.push(["reqContractDetails", reqId, contract.symbol]); }
   reqMatchingSymbols(reqId, pattern) { this.calls.push(["reqMatchingSymbols", reqId, pattern]); }
   reqHistoricalData(reqId, contract, end, duration, barSize) {
     this.calls.push(["reqHistoricalData", reqId, contract.symbol, duration, barSize]);
@@ -58,7 +59,9 @@ test("requests delayed fallback and every symbol once TWS is ready", (t) => {
   assert.deepEqual(tws.calls.slice(1), [
     ["reqMarketDataType", 3],
     ["reqMktData", 1, "AAPL"],
+    ["reqContractDetails", 7_000_000, "AAPL"],
     ["reqMktData", 2, "NESN"],
+    ["reqContractDetails", 7_000_001, "NESN"],
     ["reqPositions"],
     ["reqAccountSummary", 4_000_000, "All"],
     ["reqExecutions", 6_000_000],
@@ -101,7 +104,7 @@ test("adding and removing symbols requests and cancels market data", (t) => {
   tws.ready();
   feed.subscribe("MSFT");
   feed.unsubscribe("MSFT");
-  assert.deepEqual(tws.calls.slice(-2), [["reqMktData", 1, "MSFT"], ["cancelMktData", 1]]);
+  assert.deepEqual(tws.calls.slice(-3), [["reqMktData", 1, "MSFT"], ["reqContractDetails", 7_000_000, "MSFT"], ["cancelMktData", 1]]);
 });
 
 test("unknown symbols and missing permissions are reported per symbol", (t) => {
@@ -350,4 +353,19 @@ test("recent trades with commissions, and open orders", async (t) => {
   tws.emit(EventName.orderStatus, 0, "Filled", 20, 0, 92, 8);
   const [after] = await once(feed, "activity");
   assert.equal(after.orders.length, 0);
+});
+
+test("company name and trading hours from contract details", async (t) => {
+  const { feed, tws } = makeFeed(["AAPL"], t);
+  tws.ready();
+  tws.emit(EventName.contractDetails, 7_000_000, {
+    longName: "APPLE INC", industry: "Technology", category: "Computers", timeZoneId: "US/Eastern",
+    liquidHours: "20261224:0930-20261224:1300;20261225:CLOSED",
+  });
+  tws.emit(EventName.contractDetails, 7_000_000, { longName: "SECOND LISTING" }); // ignored
+  const [details] = await once(feed, "details");
+  assert.equal(details.AAPL.company.name, "Apple Inc");
+  assert.equal(details.AAPL.company.industry, "Technology");
+  assert.deepEqual(details.AAPL.hours.closedDays, ["2026-12-25"]);
+  assert.equal(details.AAPL.hours.sessions[0].end, Date.UTC(2026, 11, 24, 18, 0));
 });

@@ -3,18 +3,10 @@
  * connection so they can be tested alone. Read-only: nothing here sends orders.
  */
 
+import { zonedToUtc } from "./timezone.mjs";
+
 // TWS sends this when a number doesn't apply, e.g. no realized P/L on a buy.
 const clean = (v) => (Number.isFinite(Number(v)) && Math.abs(Number(v)) < 1e300 ? Number(v) : null);
-
-/** Offset of a time zone from UTC at a moment, in milliseconds. */
-function zoneOffset(utc, zone) {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: zone, hourCycle: "h23",
-    year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit",
-  }).formatToParts(utc);
-  const get = (type) => Number(parts.find((p) => p.type === type).value);
-  return Date.UTC(get("year"), get("month") - 1, get("day"), get("hour"), get("minute"), get("second")) - utc;
-}
 
 /**
  * Execution time as TWS writes it: "20261221  14:32:10", "20261221-14:32:10"
@@ -29,9 +21,7 @@ export function parseExecTime(text) {
   const zone = m[7];
   if (!zone) return new Date(y, mo - 1, d, h, mi, s).getTime();
   try {
-    const guess = Date.UTC(y, mo - 1, d, h, mi, s);
-    const first = guess - zoneOffset(guess, zone);
-    return guess - zoneOffset(first, zone); // second pass settles daylight saving edges
+    return zonedToUtc(y, mo, d, h, mi, s, zone);
   } catch {
     return new Date(y, mo - 1, d, h, mi, s).getTime(); // unknown zone name
   }

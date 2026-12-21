@@ -96,3 +96,13 @@ test("alerts are validated and saved", () => {
   assert.deepEqual(stock.toStored().alert, { above: null, below: 99.5 });
   assert.deepEqual(new Stock("AAPL", { alert: { above: 300 } }).alert, { above: 300, below: null });
 });
+
+import { niceCompanyName } from "../src/symbol.mjs";
+
+test("company names from IBKR read normally", () => {
+  assert.equal(niceCompanyName("APPLE INC"), "Apple Inc");
+  assert.equal(niceCompanyName("NESTLE SA-REG"), "Nestle SA-Reg");
+  assert.equal(niceCompanyName("UBS GROUP AG-REG"), "UBS Group AG-Reg");
+  assert.equal(niceCompanyName("Meta Platforms Inc-Class A"), "Meta Platforms Inc-Class A");
+  assert.equal(niceCompanyName(""), null);
+});

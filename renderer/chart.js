@@ -18,6 +18,7 @@ const chartMoney = new Intl.NumberFormat(undefined, { minimumFractionDigits: 2, 
 const chart = {
   dialog: document.getElementById("chart-dialog"),
   title: document.getElementById("chart-title"),
+  company: document.getElementById("chart-company"),
   price: document.getElementById("chart-price"),
   change: document.getElementById("chart-change"),
   ranges: document.getElementById("chart-ranges"),
@@ -355,6 +356,10 @@ function renderQuote(stock) {
 function renderHeader(stock) {
   renderQuote(stock);
   chart.title.textContent = stock.symbol;
+  const c = stock.details?.company;
+  const about = [c?.name, c?.industry, c?.category && c.category !== c.industry ? c.category : null].filter(Boolean);
+  chart.company.textContent = about.join(" · ");
+  chart.company.classList.toggle("hidden", !about.length);
   chart.price.textContent =
     stock.price !== null ? `${chartMoney.format(stock.price)} ${stock.currency ?? ""}`.trim() : "No price yet";
   const change = stock.dayChange ?? stock.sessionChange;

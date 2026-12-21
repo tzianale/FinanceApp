@@ -1,8 +1,9 @@
 import { IBApi, EventName, IBApiTickType as TickType } from "@stoqey/ib";
 import PriceFeed from "./feed.mjs";
-import { toIbkrContract, fromIbkrContract, marketName } from "../symbol.mjs";
+import { toIbkrContract, fromIbkrContract, marketName, niceCompanyName } from "../symbol.mjs";
 import { RANGES, parseIbkrTime, cleanBars } from "../history.mjs";
 import { executionView, buildTrades, orderView, isFinishedOrder } from "../activity.mjs";
+import { parseTradingHours } from "../sessions.mjs";
 
 // Position price requests use their own id range so they never clash with the watchlist's.
 const POSITION_REQ_BASE = 1_000_000;
@@ -11,6 +12,9 @@ const SEARCH_REQ_BASE = 3_000_000;
 const ACCOUNT_REQ_BASE = 4_000_000;
 const PNL_SINGLE_REQ_BASE = 5_000_000;
 const EXEC_REQ_BASE = 6_000_000;
+const CONTRACT_REQ_BASE = 7_000_000;
+// Trading hours cover about a week; refresh them while the app runs for days in the tray.
+const CONTRACT_REFRESH_MS = 6 * 3_600_000;
 // Trades placed in TWS aren't pushed to other API clients, so ask again now and then.
 const ACTIVITY_REFRESH_MS = 60_000;
 const HISTORY_TIMEOUT_MS = 30_000;
@@ -105,6 +109,9 @@ export default class IbkrFeed extends PriceFeed {
     this.pendingOrders = null; // collects a fresh list while reqAllOpenOrders runs
     this.activityDirty = false;
     this.activityTimer = null;
+    this.contractReqs = new Map(); // reqId -> symbol, until the first answer
+    this.nextContractReqId = CONTRACT_REQ_BASE;
+    this.contractTimer = null;
   }
 
   get supportsPortfolio() {
@@ -203,6 +210,8 @@ export default class IbkrFeed extends PriceFeed {
       this.#refreshActivity();
       clearInterval(this.activityTimer);
       this.activityTimer = setInterval(() => this.#refreshActivity(), ACTIVITY_REFRESH_MS);
+      clearInterval(this.contractTimer);
+      this.contractTimer = setInterval(() => this.symbols.forEach((s) => this.#requestContract(s)), CONTRACT_REFRESH_MS);
       this.startFlushing();
     });
 
@@ -311,6 +320,25 @@ export default class IbkrFeed extends PriceFeed {
       this.activityDirty = true;
     });
 
+    // Company name, industry and trading hours (with holidays) for each watchlist stock.
+    ib.on(EventName.contractDetails, (reqId, details) => {
+      if (this.ib !== ib) return;
+      const symbol = this.contractReqs.get(reqId);
+      if (!symbol || !this.reqIds.has(symbol)) return;
+      this.contractReqs.delete(reqId); // US symbols can match several listings; keep the first
+      this.#setDetail(symbol, "company", {
+        name: niceCompanyName(details.longName),
+        industry: details.industry || null,
+        category: details.category || null,
+      });
+      const hours = parseTradingHours(details.liquidHours, details.timeZoneId);
+      if (hours) this.#setDetail(symbol, "hours", hours);
+    });
+
+    ib.on(EventName.contractDetailsEnd, (reqId) => {
+      this.contractReqs.delete(reqId);
+    });
+
     ib.on(EventName.symbolSamples, (reqId, descriptions) => {
       const search = this.searches.get(reqId);
       if (!search) return;
@@ -394,6 +422,15 @@ export default class IbkrFeed extends PriceFeed {
     this.reqIds.set(symbol, reqId);
     this.symbolsByReq.set(reqId, symbol);
     this.ib.reqMktData(reqId, contract, GENERIC_TICKS, false, false);
+    this.#requestContract(symbol);
+  }
+
+  #requestContract(symbol) {
+    const contract = toIbkrContract(symbol);
+    if (!contract || !this.ready) return;
+    const reqId = this.nextContractReqId++;
+    this.contractReqs.set(reqId, symbol);
+    this.ib.reqContractDetails(reqId, contract);
   }
 
   /** Asks for recent executions and every open order of the account. */
@@ -553,6 +590,7 @@ export default class IbkrFeed extends PriceFeed {
   }
 
   #handleError(error, code, reqId) {
+    if (this.contractReqs.delete(reqId)) return; // no details: keep the built-in hours
     const search = this.searches.get(reqId);
     if (search) {
       this.searches.delete(reqId);
@@ -594,6 +632,9 @@ export default class IbkrFeed extends PriceFeed {
     clearTimeout(this.reconnectTimer);
     clearInterval(this.activityTimer);
     this.activityTimer = null;
+    clearInterval(this.contractTimer);
+    this.contractTimer = null;
+    this.contractReqs.clear();
     this.pnlSingleReqs.clear();
     this.pendingOrders = null;
     this.stopFlushing();

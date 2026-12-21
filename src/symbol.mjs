@@ -58,6 +58,21 @@ export function fromIbkrContract({ symbol, primaryExch, currency }) {
 }
 
 /** Readable market name for a symbol, e.g. "SIX Swiss Exchange". */
+// Legal forms and acronyms that stay in capitals.
+const KEEP_UPPER = new Set(["SA", "AG", "NV", "SE", "PLC", "ASA", "AB", "ADR", "ETF", "REIT", "LP", "US", "USA", "UK", "II", "III", "IV", "SPA", "BV", "KGAA", "NA", "SPDR", "S&P", "AMD", "IBM", "ASML", "UBS", "BMW", "SAP", "HSBC"]);
+
+/** "APPLE INC" -> "Apple Inc", "NESTLE SA-REG" -> "Nestle SA-Reg". Mixed-case names are kept. */
+export function niceCompanyName(name) {
+  if (!name) return null;
+  const text = String(name).trim();
+  if (text !== text.toUpperCase()) return text;
+  return text.replace(/[A-Z0-9&.']+/g, (word) => {
+    const bare = word.replace(/\./g, "");
+    if (KEEP_UPPER.has(bare) || /\d/.test(word)) return word;
+    return word[0] + word.slice(1).toLowerCase();
+  });
+}
+
 export function marketName(symbol, primaryExch) {
   if (!symbol.includes(":")) return primaryExch && US_EXCHANGES.has(primaryExch) ? primaryExch : "US";
   return IBKR_MARKETS[symbol.split(":")[0]]?.name ?? symbol.split(":")[0];

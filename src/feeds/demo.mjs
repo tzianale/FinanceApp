@@ -1,6 +1,26 @@
 import PriceFeed from "./feed.mjs";
 import { demoBars } from "../history.mjs";
 import { IBKR_MARKETS, marketName } from "../symbol.mjs";
+import { parseTradingHours } from "../sessions.mjs";
+
+// Regular sessions for the demo's markets, sent the way IBKR sends liquid hours.
+const DEMO_HOURS = { "": ["America/New_York", "0930", "1600"], SIX: ["Europe/Zurich", "0900", "1730"] };
+
+function demoHours(symbol) {
+  const market = symbol.includes(":") ? symbol.split(":")[0] : "";
+  const spec = DEMO_HOURS[market];
+  if (!spec) return null;
+  const [zone, open, close] = spec;
+  const days = [];
+  for (let i = -1; i < 8; i++) {
+    const d = new Date(Date.now() + i * 86_400_000);
+    const ymd = new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).format(d).replaceAll("-", "");
+    const weekday = new Intl.DateTimeFormat("en-US", { timeZone: zone, weekday: "short" }).format(d);
+    if (weekday === "Sat" || weekday === "Sun") continue;
+    if (!days.some((x) => x.startsWith(ymd))) days.push(`${ymd}:${open}-${ymd}:${close}`);
+  }
+  return parseTradingHours(days.join(";"), zone);
+}
 
 // Rough starting points so the demo looks plausible. Not real quotes.
 const SEED_PRICES = {
@@ -14,6 +34,11 @@ const DEMO_COMPANIES = {
   "SIX:NESN": "Nestle SA-Reg", "SIX:ROG": "Roche Holding AG-Genusschein", "SIX:UBSG": "UBS Group AG-Reg",
   "SIX:NOVN": "Novartis AG-Reg", "LSE:VOD": "Vodafone Group PLC", "XETRA:SAP": "SAP SE",
   "AMS:ASML": "ASML Holding NV", "TSE:7203": "Toyota Motor Corp",
+};
+
+const DEMO_INDUSTRIES = {
+  AAPL: "Technology", MSFT: "Technology", NVDA: "Technology", TSLA: "Consumer, Cyclical",
+  "SIX:NESN": "Consumer, Non-cyclical", "SIX:ROG": "Consumer, Non-cyclical", "SIX:UBSG": "Financial",
 };
 
 // A made-up account for the Portfolio page.
@@ -160,6 +185,8 @@ export default class DemoFeed extends PriceFeed {
         dayLow: Math.min(price, prev) * 0.994,
         high52: (SEED_PRICES[symbol] ?? price) * 1.32,
         low52: (SEED_PRICES[symbol] ?? price) * 0.74,
+        hours: demoHours(symbol),
+        company: DEMO_COMPANIES[symbol] ? { name: DEMO_COMPANIES[symbol], industry: DEMO_INDUSTRIES[symbol] ?? null, category: null } : null,
         dividends: symbol === "AAPL"
           ? { past12: 1.0, next12: 1.04, nextDate: Date.UTC(2027, 1, 12, 12), nextAmount: 0.26 }
           : null,

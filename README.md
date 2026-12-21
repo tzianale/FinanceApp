@@ -15,6 +15,7 @@ Get the latest version from [Releases](https://github.com/tzianale/FinanceApp/re
 ## Features
 
 - **Live prices** from IBKR for US stocks and SIX, LSE, Xetra, Euronext, Milan, Tokyo, Hong Kong, ASX and Toronto
+- **Market hours from IBKR**, including holidays and early closes, for every market on your watchlist
 - **Symbol search:** type a company name and pick the listing
 - **Charts** from 1 day to 5 years, with bid/ask, day and 52-week range, and dividends
 - **Portfolio:** net liquidation, cash per currency, buying power, today's P/L per position, totals in your base currency, open orders and recent trades with commissions
