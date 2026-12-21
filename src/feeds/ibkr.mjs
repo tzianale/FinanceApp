@@ -2,6 +2,9 @@ import { IBApi, EventName, IBApiTickType as TickType } from "@stoqey/ib";
 import PriceFeed from "./feed.mjs";
 import { toIbkrContract } from "../symbol.mjs";
 
+// Position price requests use their own id range so they never clash with the watchlist's.
+const POSITION_REQ_BASE = 1_000_000;
+
 /** Real-time where the account has a subscription, 15-minute delayed otherwise. */
 const MARKET_DATA_DELAYED_FALLBACK = 3;
 
@@ -42,6 +45,14 @@ export default class IbkrFeed extends PriceFeed {
     this.reqIds = new Map(); // symbol -> reqId
     this.symbolsByReq = new Map(); // reqId -> symbol
     this.hasLast = new Set(); // symbols that have had a real trade price
+    this.positions = new Map(); // "account|conId" -> raw position
+    this.positionsByReq = new Map(); // reqId -> "account|conId"
+    this.nextPositionReqId = POSITION_REQ_BASE;
+    this.portfolioDirty = false;
+  }
+
+  get supportsPortfolio() {
+    return true;
   }
 
   connect() {
@@ -58,7 +69,19 @@ export default class IbkrFeed extends PriceFeed {
       this.setStatus("live");
       ib.reqMarketDataType(MARKET_DATA_DELAYED_FALLBACK);
       this.symbols.forEach((symbol) => this.#request(symbol));
+      ib.reqPositions();
       this.startFlushing();
+    });
+
+    ib.on(EventName.position, (account, contract, quantity, avgCost) => {
+      if (this.ib !== ib) return;
+      this.#handlePosition(account, contract, Number(quantity), Number(avgCost));
+    });
+
+    ib.on(EventName.positionEnd, () => {
+      if (this.ib !== ib) return;
+      this.portfolioDirty = true;
+      this.flush();
     });
 
     ib.on(EventName.tickPrice, (reqId, field, value) => {
@@ -109,13 +132,74 @@ export default class IbkrFeed extends PriceFeed {
     this.ib.reqMktData(reqId, contract, "", false, false);
   }
 
+  flush() {
+    super.flush();
+    if (this.portfolioDirty) {
+      this.portfolioDirty = false;
+      this.emit("portfolio", [...this.positions.values()].map((p) => ({ ...p })));
+    }
+  }
+
+  #handlePosition(account, contract, quantity, avgCost) {
+    const key = `${account}|${contract.conId}`;
+    const existing = this.positions.get(key);
+    if (!Number.isFinite(quantity) || quantity === 0) {
+      if (existing) {
+        this.positions.delete(key);
+        this.positionsByReq.delete(existing.reqId);
+        this.ib.cancelMktData(existing.reqId);
+        this.portfolioDirty = true;
+      }
+      return;
+    }
+    if (existing) {
+      existing.quantity = quantity;
+      existing.avgCost = avgCost;
+    } else {
+      const reqId = this.nextPositionReqId++;
+      this.positions.set(key, {
+        key,
+        reqId,
+        account,
+        symbol: contract.localSymbol || contract.symbol,
+        secType: contract.secType,
+        currency: contract.currency,
+        quantity,
+        avgCost,
+        multiplier: Number(contract.multiplier) || 1,
+        price: null,
+        delayed: false,
+      });
+      this.positionsByReq.set(reqId, key);
+      this.ib.reqMktData(reqId, { conId: contract.conId, exchange: contract.exchange || "SMART" }, "", false, false);
+    }
+    this.portfolioDirty = true;
+  }
+
+  #handlePositionTick(position, field, value) {
+    const isLast = LAST_TICKS.has(field);
+    if (!isLast && !CLOSE_TICKS.has(field)) return;
+    if (!isLast && position.hasLast) return;
+    if (isLast) position.hasLast = true;
+    position.price = value;
+    position.delayed = DELAYED_TICKS.has(field);
+    this.portfolioDirty = true;
+  }
+
   #handleTick(reqId, field, value) {
+    if (!Number.isFinite(value) || value <= 0) return;
+    const positionKey = this.positionsByReq.get(reqId);
+    if (positionKey) {
+      this.#handlePositionTick(this.positions.get(positionKey), field, value);
+      return;
+    }
     const symbol = this.symbolsByReq.get(reqId);
-    if (!symbol || !Number.isFinite(value) || value <= 0) return;
+    if (!symbol) return;
 
     const isLast = LAST_TICKS.has(field);
     const isClose = CLOSE_TICKS.has(field);
     if (!isLast && !isClose) return;
+    if (isClose) this.reference(symbol, value);
     // Use the previous close only until a real trade comes in.
     if (isClose && this.hasLast.has(symbol)) return;
     if (isLast) this.hasLast.add(symbol);
@@ -164,6 +248,9 @@ export default class IbkrFeed extends PriceFeed {
     this.reqIds.clear();
     this.symbolsByReq.clear();
     this.hasLast.clear();
+    // Positions are sent again after reconnecting; keep showing the last known ones until then.
+    this.positions.clear();
+    this.positionsByReq.clear();
     if (ib) {
       try {
         ib.disconnect();

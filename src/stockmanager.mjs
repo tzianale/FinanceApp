@@ -5,6 +5,7 @@ import DemoFeed from "./feeds/demo.mjs";
 import DataStorage from "./datastorage.mjs";
 import Stock from "./stock.mjs";
 import { SYMBOL_PATTERN, normalizeSymbol } from "./symbol.mjs";
+import { buildPortfolio } from "./portfolio.mjs";
 
 const SAVE_INTERVAL_MS = 30000;
 
@@ -14,6 +15,8 @@ const SAVE_INTERVAL_MS = 30000;
  * Events:
  *  - "updated" (stocks: object[])  the watchlist or a price changed
  *  - "status"  (state: string)     connection state of the price feed
+ *  - "portfolio" (portfolio)        positions changed, see getPortfolio()
+ *  - "alert"   ({ symbol, kind, threshold, price, currency })
  */
 export default class StockManager extends EventEmitter {
   /**
@@ -30,6 +33,7 @@ export default class StockManager extends EventEmitter {
     this.status = "connecting";
     this.lastSave = 0;
     this.feed = null;
+    this.rawPositions = null; // null until the feed has sent positions
   }
 
   start() {
@@ -93,6 +97,36 @@ export default class StockManager extends EventEmitter {
     this.#changed();
   }
 
+  /**
+   * @param {string} symbol
+   * @param {{ above?: number|string|null, below?: number|string|null } | null} alert
+   */
+  setAlert(symbol, alert) {
+    const stock = this.stocks.find((s) => s.symbol === symbol);
+    if (!stock) return { ok: false, error: "That stock isn't on your list." };
+    const { above, below } = alert ?? {};
+    const parse = (v) => (v === null || v === undefined || String(v).trim() === "" ? null : Number(v));
+    const a = parse(above);
+    const b = parse(below);
+    for (const v of [a, b]) {
+      if (v !== null && !(Number.isFinite(v) && v > 0)) return { ok: false, error: "Enter prices above zero." };
+    }
+    if (a !== null && b !== null && b >= a) {
+      return { ok: false, error: "The low price must be below the high price." };
+    }
+    stock.setAlert(a === null && b === null ? null : { above: a, below: b });
+    this.#changed();
+    return { ok: true };
+  }
+
+  getPortfolio() {
+    const supported = Boolean(this.feed?.supportsPortfolio);
+    if (!supported || this.rawPositions === null) {
+      return { supported, loaded: false, demo: this.demo, positions: [], totals: [] };
+    }
+    return { supported, loaded: true, demo: this.demo, ...buildPortfolio(this.rawPositions) };
+  }
+
   getStocks() {
     return this.stocks.map((s) => s.toView());
   }
@@ -107,6 +141,8 @@ export default class StockManager extends EventEmitter {
     if (this.demo) this.feed = new DemoFeed({}, symbols);
     else if (settings.provider === "finnhub") this.feed = new FinnhubFeed({ apiKey: this.storage.getAPIKey() }, symbols);
     else this.feed = new IbkrFeed(settings.ibkr, symbols);
+    this.rawPositions = null;
+    this.emit("portfolio", this.getPortfolio());
 
     this.feed.on("status", (state) => {
       this.status = state;
@@ -120,6 +156,17 @@ export default class StockManager extends EventEmitter {
         this.emit("updated", this.getStocks());
       }
     });
+    this.feed.on("reference", ({ symbol, prevClose }) => {
+      const stock = this.stocks.find((s) => s.symbol === symbol);
+      if (stock) {
+        stock.setPrevClose(prevClose);
+        this.emit("updated", this.getStocks());
+      }
+    });
+    this.feed.on("portfolio", (positions) => {
+      this.rawPositions = positions;
+      this.emit("portfolio", this.getPortfolio());
+    });
     this.feed.connect();
     this.emit("updated", this.getStocks());
   }
@@ -129,7 +176,9 @@ export default class StockManager extends EventEmitter {
     for (const trade of trades) {
       const stock = this.stocks.find((s) => s.symbol === trade.symbol);
       if (stock) {
-        stock.update(trade);
+        for (const { kind, threshold } of stock.update(trade)) {
+          this.emit("alert", { symbol: stock.symbol, kind, threshold, price: stock.price, currency: stock.currency });
+        }
         changed = true;
       }
     }

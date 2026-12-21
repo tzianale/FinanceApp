@@ -20,10 +20,10 @@ test("price history is capped", () => {
   assert.equal(stock.history.at(-1), 99);
 });
 
-test("only symbol, price and time are stored", () => {
+test("only symbol, price, time, currency and alert are stored", () => {
   const stock = new Stock("MSFT");
   stock.update({ price: 400, time: 5, currency: "USD", delayed: true });
-  assert.deepEqual(stock.toStored(), { symbol: "MSFT", price: 400, updatedAt: 5, currency: "USD" });
+  assert.deepEqual(stock.toStored(), { symbol: "MSFT", price: 400, updatedAt: 5, currency: "USD", alert: null });
 });
 
 test("symbols are normalized and validated", () => {
@@ -40,4 +40,43 @@ test("symbols map to IBKR contracts", () => {
   });
   assert.equal(toIbkrContract("XETRA:SAP").primaryExch, "IBIS");
   assert.equal(toIbkrContract("BINANCE:BTCUSDT"), null);
+});
+
+test("day change is measured against the previous close", () => {
+  const stock = new Stock("AAPL");
+  stock.update({ price: 110 });
+  assert.equal(stock.dayChange, null);
+  stock.setPrevClose(100);
+  assert.equal(stock.dayChange.toFixed(2), "10.00");
+  stock.setPrevClose(-1); // ignored
+  assert.equal(stock.prevClose, 100);
+});
+
+test("an alert fires once per crossing", () => {
+  const stock = new Stock("AAPL");
+  stock.setAlert({ above: 200, below: 150 });
+  assert.deepEqual(stock.update({ price: 180 }), []);
+  assert.deepEqual(stock.update({ price: 201 }), [{ kind: "above", threshold: 200 }]);
+  assert.deepEqual(stock.update({ price: 205 }), [], "still above: no repeat");
+  assert.deepEqual(stock.update({ price: 190 }), []);
+  assert.deepEqual(stock.update({ price: 200 }), [{ kind: "above", threshold: 200 }], "crossed again");
+  assert.deepEqual(stock.update({ price: 149 }), [{ kind: "below", threshold: 150 }]);
+});
+
+test("closing prices never trigger alerts", () => {
+  const stock = new Stock("AAPL");
+  stock.setAlert({ above: 100 });
+  assert.deepEqual(stock.update({ price: 120, isClose: true }), []);
+  assert.deepEqual(stock.update({ price: 121 }), [{ kind: "above", threshold: 100 }]);
+});
+
+test("alerts are validated and saved", () => {
+  const stock = new Stock("AAPL");
+  stock.setAlert({ above: "", below: "" });
+  assert.equal(stock.alert, null);
+  stock.setAlert({ above: -5 });
+  assert.equal(stock.alert, null);
+  stock.setAlert({ below: "99.5" });
+  assert.deepEqual(stock.toStored().alert, { above: null, below: 99.5 });
+  assert.deepEqual(new Stock("AAPL", { alert: { above: 300 } }).alert, { above: 300, below: null });
 });

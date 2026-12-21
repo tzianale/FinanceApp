@@ -1,8 +1,8 @@
 {
   "name": "financeapp",
   "productName": "Finance App",
-  "version": "1.1.0",
-  "description": "Desktop stock watchlist with live prices from Interactive Brokers or Finnhub",
+  "version": "1.2.0",
+  "description": "Desktop stock watchlist and portfolio tracker with live prices from Interactive Brokers or Finnhub",
   "type": "module",
   "main": "main.js",
   "scripts": {
@@ -10,7 +10,7 @@
     "demo": "npm run build:css && FINANCEAPP_DEMO=1 electron-forge start",
     "build:css": "tailwindcss -c tailwind.config.cjs -i renderer/input.css -o renderer/output.css --minify",
     "watch:css": "tailwindcss -c tailwind.config.cjs -i renderer/input.css -o renderer/output.css --watch",
-    "test": "node --test",
+    "test": "node --test --test-timeout=10000",
     "package": "npm run build:css && electron-forge package",
     "make": "npm run build:css && electron-forge make"
   },
@@ -20,19 +20,20 @@
   },
   "keywords": [
     "electron",
-    "stocks",
-    "interactive-brokers",
-    "ibkr",
-    "tws-api",
     "finnhub",
-    "tailwindcss"
+    "ibkr",
+    "interactive-brokers",
+    "portfolio",
+    "price-alerts",
+    "stocks",
+    "tailwindcss",
+    "tws-api"
   ],
   "author": "Alexis Tziantopoulos",
   "license": "MIT",
   "devDependencies": {
     "@electron-forge/cli": "^8.1.2",
     "@electron-forge/maker-deb": "^8.1.2",
-    "@electron-forge/maker-rpm": "^8.1.2",
     "@electron-forge/maker-squirrel": "^8.1.2",
     "@electron-forge/maker-zip": "^8.1.2",
     "@electron-forge/plugin-auto-unpack-natives": "^8.1.2",

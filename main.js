@@ -1,13 +1,13 @@
 import path from "path";
 import { fileURLToPath } from "url";
-import { app, BrowserWindow, ipcMain, shell } from "electron";
+import { app, BrowserWindow, ipcMain, Notification, shell } from "electron";
 import squirrelStartup from "electron-squirrel-startup";
 import StockManager from "./src/stockmanager.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const isMac = process.platform === "darwin";
 const isDemo = process.env.FINANCEAPP_DEMO === "1";
-const PAGES = new Set(["index.html", "settings.html", "about.html"]);
+const PAGES = new Set(["index.html", "portfolio.html", "settings.html", "about.html"]);
 
 let manager;
 
@@ -53,6 +53,22 @@ function createMainWindow() {
   return win;
 }
 
+function showAlert({ symbol, kind, threshold, price, currency }) {
+  if (!Notification.isSupported()) return;
+  const money = (v) => `${v.toFixed(2)}${currency ? ` ${currency}` : ""}`;
+  const notification = new Notification({
+    title: `${symbol} is ${kind} ${money(threshold)}`,
+    body: `Now ${money(price)}.`,
+  });
+  notification.on("click", () => {
+    const [win] = BrowserWindow.getAllWindows();
+    if (!win) return;
+    if (win.isMinimized()) win.restore();
+    win.focus();
+  });
+  notification.show();
+}
+
 function registerIpc() {
   ipcMain.handle("get-state", () => ({
     stocks: manager.getStocks(),
@@ -62,6 +78,8 @@ function registerIpc() {
   ipcMain.handle("add-stock", (_event, symbol) => manager.addStock(symbol));
   ipcMain.handle("remove-stock", (_event, symbol) => manager.removeStock(symbol));
   ipcMain.handle("update-settings", (_event, changes) => manager.updateSettings(changes));
+  ipcMain.handle("get-portfolio", () => manager.getPortfolio());
+  ipcMain.handle("set-alert", (_event, symbol, alert) => manager.setAlert(symbol, alert));
 }
 
 // The Windows installer launches the app while creating shortcuts.
@@ -80,6 +98,8 @@ if (squirrelStartup || !app.requestSingleInstanceLock()) {
     manager = new StockManager({ demo: isDemo });
     manager.on("updated", (stocks) => broadcast("stock-update", stocks));
     manager.on("status", (state) => broadcast("status", state));
+    manager.on("portfolio", (portfolio) => broadcast("portfolio-update", portfolio));
+    manager.on("alert", showAlert);
     registerIpc();
     manager.start();
     createMainWindow();

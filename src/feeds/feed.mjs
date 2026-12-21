@@ -12,6 +12,8 @@ const MAX_RECONNECT_DELAY_MS = 60000;
  *  - "status" (state)  see STATUS in renderer/renderer.js
  *  - "trades" ({ symbol, price, time, currency?, delayed? }[])
  *  - "symbol-error" ({ symbol, message })
+ *  - "reference" ({ symbol, prevClose })  previous session's closing price
+ *  - "portfolio" (positions[])  only feeds with supportsPortfolio
  */
 export default class PriceFeed extends EventEmitter {
   constructor(symbols = [], { flushInterval = 2000 } = {}) {
@@ -41,6 +43,17 @@ export default class PriceFeed extends EventEmitter {
     clearTimeout(this.reconnectTimer);
     this.stopFlushing();
     this.pending.clear();
+  }
+
+  /** Whether this feed can list account positions. */
+  get supportsPortfolio() {
+    return false;
+  }
+
+  reference(symbol, prevClose) {
+    if (this.symbols.has(symbol) && Number.isFinite(prevClose) && prevClose > 0) {
+      this.emit("reference", { symbol, prevClose });
+    }
   }
 
   // Overridden by feeds.

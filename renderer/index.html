@@ -19,6 +19,7 @@
         </div>
         <nav class="flex items-center gap-1">
           <a href="index.html" class="nav-link" aria-current="page">Watchlist</a>
+          <a href="portfolio.html" class="nav-link">Portfolio</a>
           <a href="settings.html" class="nav-link">Settings</a>
           <a href="about.html" class="nav-link">About</a>
         </nav>
@@ -84,12 +85,14 @@
             <h3 class="symbol text-lg font-bold text-brand"></h3>
             <span class="delayed pill hidden bg-slate-100 text-slate-600" title="15 minutes delayed: no real-time subscription for this market">Delayed</span>
           </div>
-          <button
-            type="button"
-            class="remove rounded-md px-2 py-0.5 text-sm text-slate-600 opacity-0 transition hover:bg-red-50 hover:text-red-700 focus:opacity-100 group-hover:opacity-100"
-          >
-            Remove
-          </button>
+          <div class="flex gap-1 opacity-0 transition group-focus-within:opacity-100 group-hover:opacity-100">
+            <button type="button" class="set-alert rounded-md px-2 py-0.5 text-sm text-slate-600 hover:bg-blue-50 hover:text-brand">
+              Alert
+            </button>
+            <button type="button" class="remove rounded-md px-2 py-0.5 text-sm text-slate-600 hover:bg-red-50 hover:text-red-700">
+              Remove
+            </button>
+          </div>
         </div>
         <p class="price mt-1 text-2xl font-semibold tabular-nums text-slate-900"></p>
         <p class="change text-sm font-medium tabular-nums"></p>
@@ -97,9 +100,39 @@
           <polyline fill="none" stroke-width="1.5" vector-effect="non-scaling-stroke" stroke-linejoin="round" />
         </svg>
         <p class="updated mt-2 text-xs text-slate-600"></p>
+        <p class="alert-line mt-1 hidden text-xs font-medium text-brand"></p>
       </li>
     </template>
 
+    <dialog id="alert-dialog" class="w-full max-w-sm rounded-2xl p-0 shadow-xl backdrop:bg-slate-900/30">
+      <form id="alert-form" method="dialog" class="flex flex-col gap-4 p-6">
+        <div>
+          <h2 class="text-lg font-semibold text-slate-900">Price alert for <span id="alert-symbol"></span></h2>
+          <p id="alert-current" class="text-sm text-slate-600"></p>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div class="flex flex-col gap-1">
+            <label for="alert-above" class="text-sm font-semibold text-slate-700">Rises to</label>
+            <input id="alert-above" type="number" step="any" min="0" class="field tabular-nums" />
+          </div>
+          <div class="flex flex-col gap-1">
+            <label for="alert-below" class="text-sm font-semibold text-slate-700">Falls to</label>
+            <input id="alert-below" type="number" step="any" min="0" class="field tabular-nums" />
+          </div>
+        </div>
+        <p class="text-xs text-slate-600">Leave a field empty to skip it. You get a desktop notification each time the price crosses.</p>
+        <p id="alert-error" class="hidden text-sm text-red-700" role="alert"></p>
+        <div class="flex items-center justify-between gap-2">
+          <button type="button" id="alert-clear" class="rounded-lg px-3 py-2 text-sm font-semibold text-red-700 hover:bg-red-50">Delete alert</button>
+          <div class="flex gap-2">
+            <button type="button" id="alert-cancel" class="rounded-lg px-3 py-2 font-semibold text-slate-700 hover:bg-slate-100">Cancel</button>
+            <button type="submit" class="btn">Save</button>
+          </div>
+        </div>
+      </form>
+    </dialog>
+
+    <script src="status.js"></script>
     <script src="markets.js"></script>
     <script src="renderer.js"></script>
   </body>

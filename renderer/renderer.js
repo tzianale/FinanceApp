@@ -1,14 +1,3 @@
-const STATUS = {
-  live: { label: "Live", pill: "bg-emerald-100 text-emerald-800", dot: "bg-emerald-500" },
-  demo: { label: "Demo data", pill: "bg-violet-100 text-violet-800", dot: "bg-violet-500" },
-  connecting: { label: "Connecting", pill: "bg-slate-100 text-slate-600", dot: "bg-slate-400" },
-  offline: { label: "Offline, retrying", pill: "bg-amber-100 text-amber-900", dot: "bg-amber-500" },
-  "no-key": { label: "No API key", pill: "bg-amber-100 text-amber-900", dot: "bg-amber-500" },
-  "auth-error": { label: "Key rejected", pill: "bg-red-100 text-red-800", dot: "bg-red-500" },
-  "no-gateway": { label: "TWS not running", pill: "bg-amber-100 text-amber-900", dot: "bg-amber-500" },
-  "client-id-in-use": { label: "Client ID in use", pill: "bg-red-100 text-red-800", dot: "bg-red-500" },
-};
-
 let settings = null;
 
 function bannerText(state) {
@@ -47,18 +36,14 @@ const els = {
 const previousPrices = new Map();
 
 function renderStatus(state) {
-  const s = STATUS[state] ?? STATUS.connecting;
-  els.status.className = `pill ${s.pill}`;
-  const dot = document.createElement("span");
-  dot.className = `dot ${s.dot}`;
-  els.status.replaceChildren(dot, s.label);
+  paintStatus(els.status, state);
 
   const text = bannerText(state);
   els.banner.classList.toggle("hidden", !text);
   if (text) els.bannerText.textContent = text;
 }
 
-function sparkline(svg, history) {
+function sparkline(svg, history, rising) {
   const line = svg.querySelector("polyline");
   if (history.length < 2) {
     line.setAttribute("points", "");
@@ -70,23 +55,40 @@ function sparkline(svg, history) {
   const step = 100 / (history.length - 1);
   const points = history.map((p, i) => `${(i * step).toFixed(2)},${(28 - ((p - min) / range) * 26).toFixed(2)}`);
   line.setAttribute("points", points.join(" "));
-  line.setAttribute("stroke", history.at(-1) >= history[0] ? "#059669" : "#dc2626");
+  line.setAttribute("stroke", rising ? "#059669" : "#dc2626");
 }
 
-function renderCard(stock) {
-  const card = els.template.content.firstElementChild.cloneNode(true);
-  card.dataset.symbol = stock.symbol;
-  card.querySelector(".symbol").textContent = stock.symbol;
+// Cards are created once per symbol and updated in place, so a focused
+// button or an open hover state survives the price updates.
+const cards = new Map();
+const latest = new Map();
 
-  if (stock.delayed) card.querySelector(".delayed").classList.remove("hidden");
+function createCard(symbol) {
+  const card = els.template.content.firstElementChild.cloneNode(true);
+  card.dataset.symbol = symbol;
+  card.querySelector(".symbol").textContent = symbol;
+
+  const alertButton = card.querySelector(".set-alert");
+  alertButton.setAttribute("aria-label", `Price alert for ${symbol}`);
+  alertButton.addEventListener("click", () => openAlertDialog(latest.get(symbol)));
+
+  const remove = card.querySelector(".remove");
+  remove.setAttribute("aria-label", `Remove ${symbol}`);
+  remove.addEventListener("click", () => window.api.removeStock(symbol));
+  return card;
+}
+
+function fillCard(card, stock) {
+  card.querySelector(".delayed").classList.toggle("hidden", !stock.delayed);
 
   const price = card.querySelector(".price");
+  price.className = "price mt-1 text-2xl font-semibold tabular-nums text-slate-900";
   if (stock.error && stock.price === null) {
     price.textContent = stock.error;
     price.className = "price mt-1 text-sm font-medium text-red-700";
   } else if (stock.price === null) {
     price.textContent = "Waiting for a trade…";
-    price.className = "price mt-1 text-base font-medium text-slate-500";
+    price.className = "price mt-1 text-base font-medium text-slate-600";
   } else {
     price.textContent = `${priceFormat.format(stock.price)} ${stock.currency ?? ""}`.trim();
     const before = previousPrices.get(stock.symbol);
@@ -97,21 +99,27 @@ function renderCard(stock) {
   previousPrices.set(stock.symbol, stock.price);
 
   const change = card.querySelector(".change");
-  if (stock.sessionChange !== null) {
-    const c = stock.sessionChange;
-    change.textContent = `${c >= 0 ? "+" : ""}${c.toFixed(2)}% this session`;
+  change.className = "change text-sm font-medium tabular-nums";
+  change.removeAttribute("title");
+  const [c, label] =
+    stock.dayChange !== null ? [stock.dayChange, "today"] : [stock.sessionChange, "this session"];
+  if (c !== null && stock.price !== null) {
+    change.textContent = `${c >= 0 ? "+" : ""}${c.toFixed(2)}% ${label}`;
     change.classList.add(c >= 0 ? "text-emerald-700" : "text-red-700");
+    if (label === "today") change.title = `Previous close ${priceFormat.format(stock.prevClose)}`;
   } else {
     change.textContent = "\u00a0";
   }
 
-  sparkline(card.querySelector(".spark"), stock.history);
+  // Colour the chart like the change shown above it, so the two never disagree.
+  const rising = c !== null ? c >= 0 : stock.history.at(-1) >= stock.history[0];
+  sparkline(card.querySelector(".spark"), stock.history, rising);
 
   let updated = "No trades yet. The market may be closed.";
   if (stock.error) {
     updated = stock.price === null ? "Check the symbol and your market data permissions." : stock.error;
   } else if (stock.isClose) {
-    updated = "Previous close. Waiting for a trade.";
+    updated = "Last known price. Waiting for a live trade.";
   } else if (stock.updatedAt) {
     const when = isToday(stock.updatedAt) ? timeFormat.format(stock.updatedAt) : dateFormat.format(stock.updatedAt);
     updated = `Last trade ${when}`;
@@ -120,18 +128,89 @@ function renderCard(stock) {
   }
   card.querySelector(".updated").textContent = updated;
 
-  const remove = card.querySelector(".remove");
-  remove.setAttribute("aria-label", `Remove ${stock.symbol}`);
-  remove.addEventListener("click", () => window.api.removeStock(stock.symbol));
-  return card;
+  const line = card.querySelector(".alert-line");
+  line.classList.toggle("hidden", !stock.alert);
+  if (stock.alert) {
+    const parts = [];
+    if (stock.alert.above !== null) parts.push(`above ${priceFormat.format(stock.alert.above)}`);
+    if (stock.alert.below !== null) parts.push(`below ${priceFormat.format(stock.alert.below)}`);
+    line.textContent = `Alert ${parts.join(" or ")}`;
+  }
 }
+
+
+const alertEls = {
+  dialog: document.getElementById("alert-dialog"),
+  form: document.getElementById("alert-form"),
+  symbol: document.getElementById("alert-symbol"),
+  current: document.getElementById("alert-current"),
+  above: document.getElementById("alert-above"),
+  below: document.getElementById("alert-below"),
+  error: document.getElementById("alert-error"),
+  clear: document.getElementById("alert-clear"),
+  cancel: document.getElementById("alert-cancel"),
+};
+let alertSymbol = null;
+
+function openAlertDialog(stock) {
+  alertSymbol = stock.symbol;
+  alertEls.symbol.textContent = stock.symbol;
+  alertEls.current.textContent =
+    stock.price !== null ? `Now ${priceFormat.format(stock.price)} ${stock.currency ?? ""}`.trim() : "No price yet.";
+  alertEls.above.value = stock.alert?.above ?? "";
+  alertEls.below.value = stock.alert?.below ?? "";
+  alertEls.clear.classList.toggle("hidden", !stock.alert);
+  alertEls.error.classList.add("hidden");
+  alertEls.dialog.showModal();
+  alertEls.above.focus();
+}
+
+function closeAlertDialog() {
+  alertEls.dialog.close();
+  // The card was redrawn meanwhile; put focus back on its alert button.
+  document.querySelector(`.stock-card[data-symbol="${CSS.escape(alertSymbol)}"] .set-alert`)?.focus();
+}
+
+async function saveAlert(alert) {
+  const result = await window.api.setAlert(alertSymbol, alert);
+  if (result.ok) {
+    closeAlertDialog();
+  } else {
+    alertEls.error.textContent = result.error;
+    alertEls.error.classList.remove("hidden");
+  }
+}
+
+alertEls.form.addEventListener("submit", (event) => {
+  event.preventDefault();
+  saveAlert({ above: alertEls.above.value, below: alertEls.below.value });
+});
+alertEls.clear.addEventListener("click", () => saveAlert(null));
+alertEls.cancel.addEventListener("click", closeAlertDialog);
 
 function isToday(ms) {
   return new Date(ms).toDateString() === new Date().toDateString();
 }
 
 function renderStocks(stocks) {
-  els.list.replaceChildren(...stocks.map(renderCard));
+  latest.clear();
+  stocks.forEach((stock, index) => {
+    latest.set(stock.symbol, stock);
+    let card = cards.get(stock.symbol);
+    if (!card) {
+      card = createCard(stock.symbol);
+      cards.set(stock.symbol, card);
+    }
+    fillCard(card, stock);
+    // Only move nodes that are out of place; moving a node drops its focus.
+    if (els.list.children[index] !== card) els.list.insertBefore(card, els.list.children[index] ?? null);
+  });
+  for (const [symbol, card] of cards) {
+    if (!latest.has(symbol)) {
+      card.remove();
+      cards.delete(symbol);
+    }
+  }
   els.empty.classList.toggle("hidden", stocks.length > 0);
   els.count.textContent = stocks.length ? `${stocks.length} ${stocks.length === 1 ? "stock" : "stocks"}` : "";
 }

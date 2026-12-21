@@ -2,6 +2,7 @@ import WebSocket from "ws";
 import PriceFeed from "./feed.mjs";
 
 const ENDPOINT = "wss://ws.finnhub.io";
+const REST = "https://finnhub.io/api/v1";
 
 /**
  * Live trades from Finnhub's WebSocket feed. The free plan covers US stocks
@@ -11,12 +12,15 @@ export default class FinnhubFeed extends PriceFeed {
   /**
    * @param {{ apiKey: string }} settings
    * @param {string[]} symbols
-   * @param {{ endpoint?: string, flushInterval?: number }} options  For tests.
+   * @param {{ endpoint?: string, rest?: string, fetch?: typeof fetch, flushInterval?: number }} options  For tests.
    */
-  constructor({ apiKey }, symbols = [], { endpoint = ENDPOINT, ...options } = {}) {
+  constructor({ apiKey }, symbols = [], { endpoint = ENDPOINT, rest = REST, fetch: fetchImpl = globalThis.fetch, ...options } = {}) {
     super(symbols, options);
     this.apiKey = apiKey;
     this.endpoint = endpoint;
+    this.rest = rest;
+    this.fetch = fetchImpl;
+    this.quoted = new Set();
     this.ws = null;
     this.receivedMessage = false;
   }
@@ -36,7 +40,10 @@ export default class FinnhubFeed extends PriceFeed {
     ws.on("open", () => {
       this.resetBackoff();
       this.setStatus("live");
-      this.symbols.forEach((symbol) => this.#send("subscribe", symbol));
+      this.symbols.forEach((symbol) => {
+        this.#send("subscribe", symbol);
+        this.#quote(symbol);
+      });
       this.startFlushing();
     });
 
@@ -68,9 +75,32 @@ export default class FinnhubFeed extends PriceFeed {
 
   onSubscribe(symbol) {
     this.#send("subscribe", symbol);
+    if (this.status === "live") this.#quote(symbol);
+  }
+
+  /**
+   * One REST quote per symbol gives the previous close and, while the market
+   * is closed, a last price to show until trades arrive.
+   */
+  async #quote(symbol) {
+    if (this.quoted.has(symbol)) return;
+    this.quoted.add(symbol);
+    try {
+      const url = `${this.rest}/quote?symbol=${encodeURIComponent(symbol)}&token=${encodeURIComponent(this.apiKey)}`;
+      const res = await this.fetch(url);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const q = await res.json();
+      this.reference(symbol, q.pc);
+      if (Number.isFinite(q.c) && q.c > 0 && !this.pending.has(symbol)) {
+        this.push({ symbol, price: q.c, time: (q.t || Date.now() / 1000) * 1000, currency: "USD", isClose: true });
+      }
+    } catch {
+      this.quoted.delete(symbol); // try again on the next connect
+    }
   }
 
   onUnsubscribe(symbol) {
+    this.quoted.delete(symbol);
     this.#send("unsubscribe", symbol);
   }
 

@@ -4,6 +4,9 @@ import { once } from "node:events";
 import { WebSocketServer } from "ws";
 import FinnhubFeed from "../src/feeds/finnhub.mjs";
 
+// Never reach the real REST API from tests.
+const noQuotes = async () => ({ ok: false, status: 503 });
+
 async function startServer(onConnection) {
   const server = new WebSocketServer({ port: 0 });
   server.on("connection", onConnection);
@@ -39,7 +42,7 @@ test("subscribes on open and keeps the latest trade per symbol", async (t) => {
       }
     });
   });
-  const api = new FinnhubFeed({ apiKey: "key" }, ["AAPL", "MSFT"], { endpoint, flushInterval: 20 });
+  const api = new FinnhubFeed({ apiKey: "key" }, ["AAPL", "MSFT"], { endpoint, fetch: noQuotes, flushInterval: 20 });
   t.after(() => { api.close(); server.close(); });
 
   api.connect();
@@ -52,7 +55,7 @@ test("subscribes on open and keeps the latest trade per symbol", async (t) => {
 
 test("subscribing before the socket opens does not throw", async (t) => {
   const { server, endpoint } = await startServer(() => {});
-  const api = new FinnhubFeed({ apiKey: "key" }, [], { endpoint });
+  const api = new FinnhubFeed({ apiKey: "key" }, [], { endpoint, fetch: noQuotes });
   t.after(() => { api.close(); server.close(); });
   api.connect();
   assert.doesNotThrow(() => api.subscribe("AAPL"));
@@ -63,11 +66,31 @@ test("a rejected key is reported as auth-error", async (t) => {
   const { server, endpoint } = await startServer((socket) => {
     socket.send(JSON.stringify({ type: "error", msg: "Invalid API key" }));
   });
-  const api = new FinnhubFeed({ apiKey: "bad" }, ["AAPL"], { endpoint });
+  const api = new FinnhubFeed({ apiKey: "bad" }, ["AAPL"], { endpoint, fetch: noQuotes });
   t.after(() => { api.close(); server.close(); });
   const states = [];
   api.on("status", (s) => states.push(s));
   api.connect();
   await new Promise((r) => api.on("status", (s) => s === "auth-error" && r()));
   assert.ok(states.includes("auth-error"));
+});
+
+test("a REST quote supplies the previous close and a starting price", async (t) => {
+  const { server, endpoint } = await startServer(() => {});
+  const urls = [];
+  const fetch = async (url) => {
+    urls.push(url);
+    return { ok: true, json: async () => ({ c: 231.5, pc: 228, t: 1700000000 }) };
+  };
+  const api = new FinnhubFeed({ apiKey: "k&y" }, ["AAPL"], { endpoint, fetch, flushInterval: 20 });
+  t.after(() => { api.close(); server.close(); });
+  const reference = once(api, "reference");
+  api.connect();
+  const [ref] = await reference;
+  assert.deepEqual(ref, { symbol: "AAPL", prevClose: 228 });
+  const [trades] = await once(api, "trades");
+  assert.equal(trades[0].price, 231.5);
+  assert.equal(trades[0].isClose, true);
+  assert.equal(trades[0].time, 1700000000000);
+  assert.ok(urls[0].endsWith("/quote?symbol=AAPL&token=k%26y"));
 });

@@ -23,7 +23,15 @@ export default class DataStorage {
     const saved = this.store.get("watchlist", []);
     return saved
       .filter((s) => s && typeof s.symbol === "string")
-      .map((s) => new Stock(s.symbol, { price: s.price ?? null, updatedAt: s.updatedAt ?? null, currency: s.currency ?? null }));
+      .map(
+        (s) =>
+          new Stock(s.symbol, {
+            price: s.price ?? null,
+            updatedAt: s.updatedAt ?? null,
+            currency: s.currency ?? null,
+            alert: s.alert ?? null,
+          })
+      );
   }
 
   /** @param {Stock[]} stocks */

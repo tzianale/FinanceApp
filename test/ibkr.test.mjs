@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import EventEmitter from "node:events";
 import { once } from "node:events";
+import { readFileSync } from "node:fs";
 import { EventName, IBApiTickType as TickType } from "@stoqey/ib";
 import IbkrFeed from "../src/feeds/ibkr.mjs";
 
@@ -17,7 +18,8 @@ class FakeTws extends EventEmitter {
   connect(clientId) { this.calls.push(["connect", clientId]); }
   disconnect() { this.calls.push(["disconnect"]); }
   reqMarketDataType(type) { this.calls.push(["reqMarketDataType", type]); }
-  reqMktData(reqId, contract) { this.calls.push(["reqMktData", reqId, contract.symbol]); }
+  reqMktData(reqId, contract) { this.calls.push(["reqMktData", reqId, contract.symbol ?? `conId:${contract.conId}`]); }
+  reqPositions() { this.calls.push(["reqPositions"]); }
   cancelMktData(reqId) { this.calls.push(["cancelMktData", reqId]); }
   ready() { this.emit(EventName.nextValidId, 1); }
 }
@@ -46,6 +48,7 @@ test("requests delayed fallback and every symbol once TWS is ready", (t) => {
     ["reqMarketDataType", 3],
     ["reqMktData", 1, "AAPL"],
     ["reqMktData", 2, "NESN"],
+    ["reqPositions"],
   ]);
   assert.equal(states.at(-1), "live");
 });
@@ -118,4 +121,56 @@ test("informational notices don't change the status", (t) => {
   tws.emit(EventName.error, new Error("Market data farm connection is OK"), 2104, -1);
   tws.emit(EventName.error, new Error("Displaying delayed data"), 10167, 1);
   assert.equal(states.at(-1), "live");
+});
+
+test("the close tick becomes the previous close", async (t) => {
+  const { feed, tws } = makeFeed(["AAPL"], t);
+  tws.ready();
+  const reference = once(feed, "reference");
+  tws.emit(EventName.tickPrice, 1, TickType.CLOSE, 228);
+  assert.deepEqual((await reference)[0], { symbol: "AAPL", prevClose: 228 });
+});
+
+test("positions are listed with live prices", async (t) => {
+  const { feed, tws } = makeFeed([], t);
+  tws.ready();
+  const aapl = { conId: 265598, symbol: "AAPL", localSymbol: "AAPL", secType: "STK", currency: "USD", exchange: "", multiplier: 0 };
+  const nesn = { conId: 38709, symbol: "NESN", localSymbol: "NESN", secType: "STK", currency: "CHF", exchange: "EBS" };
+  tws.emit(EventName.position, "U123", aapl, 10, 150);
+  tws.emit(EventName.position, "U123", nesn, 20, 90);
+  tws.emit(EventName.positionEnd);
+  assert.deepEqual(tws.calls.filter(([n]) => n === "reqMktData"), [
+    ["reqMktData", 1_000_000, "conId:265598"],
+    ["reqMktData", 1_000_001, "conId:38709"],
+  ]);
+
+  tws.emit(EventName.tickPrice, 1_000_000, TickType.LAST, 170);
+  tws.emit(EventName.tickPrice, 1_000_001, TickType.DELAYED_LAST, 85);
+  const [positions] = await once(feed, "portfolio");
+  const bySymbol = Object.fromEntries(positions.map((p) => [p.symbol, p]));
+  assert.equal(bySymbol.AAPL.price, 170);
+  assert.equal(bySymbol.AAPL.quantity, 10);
+  assert.equal(bySymbol.AAPL.multiplier, 1);
+  assert.equal(bySymbol.NESN.delayed, true);
+  assert.equal(bySymbol.NESN.currency, "CHF");
+});
+
+test("a closed position is removed and its prices cancelled", async (t) => {
+  const { feed, tws } = makeFeed([], t);
+  tws.ready();
+  const c = { conId: 1, symbol: "X", secType: "STK", currency: "USD" };
+  tws.emit(EventName.position, "U1", c, 5, 10);
+  tws.emit(EventName.position, "U1", c, 0, 0);
+  const portfolio = once(feed, "portfolio"); // positionEnd emits synchronously
+  tws.emit(EventName.positionEnd);
+  const [positions] = await portfolio;
+  assert.deepEqual(positions, []);
+  assert.deepEqual(tws.calls.at(-1), ["cancelMktData", 1_000_000]);
+});
+
+test("the feed never sends orders", () => {
+  const source = readFileSync(new URL("../src/feeds/ibkr.mjs", import.meta.url), "utf8");
+  for (const call of ["placeOrder", "cancelOrder", "reqGlobalCancel", "exerciseOptions"]) {
+    assert.ok(!source.includes(call), `${call} must not be used`);
+  }
 });
