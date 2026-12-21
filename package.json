@@ -1,7 +1,7 @@
 {
   "name": "financeapp",
   "productName": "Finance App",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Desktop stock watchlist and portfolio tracker with live prices from Interactive Brokers or Finnhub",
   "type": "module",
   "main": "main.js",
