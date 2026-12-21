@@ -1483,7 +1483,7 @@ checksum = "4bdf85a5bc8b49a7a104626cda0d7687a65acf630529b5486b88f92a0d1160c1"
 
 [[package]]
 name = "firn"
-version = "1.14.0"
+version = "2.0.0"
 dependencies = [
  "firn-backend",
  "keyring",
@@ -1503,7 +1503,7 @@ dependencies = [
 
 [[package]]
 name = "firn-backend"
-version = "1.14.0"
+version = "2.0.0"
 dependencies = [
  "anthropic",
  "async-trait",

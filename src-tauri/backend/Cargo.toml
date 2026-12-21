@@ -1,6 +1,6 @@
 [package]
 name = "firn-backend"
-version = "1.14.0"
+version = "2.0.0"
 description = "Firn AI's backend: watchlist, feeds, trading guard, Claude and the DayTrader"
 authors = ["Alexis Tziantopoulos"]
 license = "MIT"

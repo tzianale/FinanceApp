@@ -1,6 +1,6 @@
 [package]
 name = "firn"
-version = "1.14.0"
+version = "2.0.0"
 description = "Firn AI"
 authors = ["Alexis Tziantopoulos"]
 license = "MIT"
