@@ -21,6 +21,14 @@ import { alertNotice, fillNotice, proposalNotice, daytraderStoppedNotice } from 
 const toStderr = (...args) => console.error(...args);
 console.log = console.info = console.debug = toStderr;
 
+// FIRN_STARTUP_PROBE=1: stderr gets the time the first get-state was answered (startup measurement).
+let startupProbed = !process.env.FIRN_STARTUP_PROBE;
+function startupProbe() {
+  if (startupProbed) return;
+  startupProbed = true;
+  process.stderr.write(`startup-probe ${Date.now()}\n`);
+}
+
 main().catch((error) => {
   console.error(error);
   process.exit(1);
@@ -77,13 +85,16 @@ async function main() {
 
   const isObject = (v) => v && typeof v === "object";
   const HANDLERS = {
-    "get-state": () => ({
-      stocks: manager.getStocks(),
-      status: manager.status,
-      settings: manager.getSettings(),
-      appPrefs: manager.getAppPrefs(),
-      loginItemsSupported: true, // the shell's autostart works on every platform
-    }),
+    "get-state": () => {
+      startupProbe();
+      return {
+        stocks: manager.getStocks(),
+        status: manager.status,
+        settings: manager.getSettings(),
+        appPrefs: manager.getAppPrefs(),
+        loginItemsSupported: true, // the shell's autostart works on every platform
+      };
+    },
     "set-app-prefs": (changes) => {
       const prefs = manager.setAppPrefs(changes);
       emit("app-prefs", prefs);
