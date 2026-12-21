@@ -264,9 +264,15 @@ export default class DemoFeed extends PriceFeed {
    * Simulated paper trading: the order works at once and fills two seconds
    * later if its limit reaches the price, at the price.
    */
-  async submitOrder({ symbol, side, quantity, limitPrice, tif }) {
+  async submitOrder({ kind = "stock", symbol, side, quantity, limitPrice, tif }) {
     const orderId = (this.nextOrderId = (this.nextOrderId ?? 100) + 1);
     this.demoOrders ??= new Map();
+    if (kind === "option") {
+      // Simulated option orders fill at their limit two seconds later.
+      setTimeout(() => this.emit("order-status", { orderId, status: "Submitted", filled: 0, avgPrice: 0 }), 300);
+      setTimeout(() => this.emit("order-status", { orderId, status: "Filled", filled: quantity, avgPrice: limitPrice }), 2000);
+      return orderId;
+    }
     this.demoOrders.set(orderId, { symbol, side, quantity, limitPrice, tif, status: "Submitted", at: Date.now() });
     setTimeout(() => this.emit("order-status", { orderId, status: "Submitted", filled: 0, avgPrice: 0 }), 300);
     // Like an exchange, a working order fills once the price reaches its limit; checked on every tick.

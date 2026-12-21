@@ -53,6 +53,39 @@
         <button id="load" type="submit" class="btn">Show chain</button>
       </form>
 
+      <section id="scout" class="panel mb-6" aria-labelledby="scout-title">
+        <div class="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
+          <h2 id="scout-title" class="font-display text-xl font-semibold text-granite-900">Options Scout</h2>
+          <p class="text-sm text-granite-600">The app prices the trades; Claude compares them. Every one has a known maximum loss.</p>
+        </div>
+        <form id="scout-form" class="mt-4 flex flex-wrap items-end gap-x-5 gap-y-3">
+          <fieldset>
+            <legend class="mb-1 text-sm font-semibold text-granite-700">I think the stock goes</legend>
+            <div id="scout-view" class="segmented" role="group">
+              <button type="button" data-view="up" aria-pressed="true">Up</button>
+              <button type="button" data-view="down" aria-pressed="false">Down</button>
+              <button type="button" data-view="sideways" aria-pressed="false">Sideways</button>
+            </div>
+          </fieldset>
+          <fieldset>
+            <legend class="mb-1 text-sm font-semibold text-granite-700">Within</legend>
+            <div id="scout-horizon" class="segmented" role="group">
+              <button type="button" data-horizon="1W" aria-pressed="false">1 week</button>
+              <button type="button" data-horizon="2W" aria-pressed="false">2 weeks</button>
+              <button type="button" data-horizon="1M" aria-pressed="true">1 month</button>
+              <button type="button" data-horizon="2M" aria-pressed="false">2 months</button>
+              <button type="button" data-horizon="3M" aria-pressed="false">3 months</button>
+            </div>
+          </fieldset>
+          <div class="flex w-44 flex-col gap-1">
+            <label for="scout-risk" class="text-sm font-semibold text-granite-700">Most I'll risk (<span id="scout-currency">CHF</span>)</label>
+            <input id="scout-risk" type="number" min="10" step="10" value="500" class="field tabular-nums" />
+          </div>
+          <button id="scout-run" type="submit" class="btn">Find trades</button>
+        </form>
+        <div id="scout-results" class="mt-5 hidden" aria-live="polite"></div>
+      </section>
+
       <div id="message" class="panel hidden py-12 text-center">
         <p id="message-title" class="font-display text-xl font-semibold text-granite-900"></p>
         <p id="message-text" class="mt-1 text-granite-600"></p>
@@ -90,6 +123,8 @@
     </main>
 
     <script src="status.js"></script>
+    <script src="tickets.js"></script>
     <script src="options.js"></script>
+    <script src="scout.js"></script>
   </body>
 </html>

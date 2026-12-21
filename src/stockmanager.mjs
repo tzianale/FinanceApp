@@ -8,6 +8,7 @@ import { buildPortfolio, allocation } from "./portfolio.mjs";
 import { recordValue, totalAccountValue, demoAccountLog } from "./accountlog.mjs";
 import ProposalBook from "./trading/proposals.mjs";
 import { chainSummary } from "./options.mjs";
+import { VIEWS, HORIZONS, pickExpiries, shortlist, scoutContext } from "./scout.mjs";
 import { normalizeLimits, isPaperAccount } from "./trading/guard.mjs";
 import { toIbkrContract } from "./symbol.mjs";
 import { describeOrderType, describeOrderStatus } from "./activity.mjs";
@@ -381,8 +382,9 @@ export default class StockManager extends EventEmitter {
     );
   }
 
-  /** What the guard needs to judge an order; see checkOrder() in trading/guard.mjs. */
-  #tradingContext(order) {
+  /** What the guard needs to judge an order; see checkOrder() and checkOptionOrder(). */
+  async #tradingContext(order) {
+    if (order.kind === "option") return this.#optionContext(order);
     const account = this.#tradingAccount();
     const stock = this.stocks.find((s) => s.symbol === order.symbol);
     const positions = account ? this.#positionsOf(order.symbol, account.id) : [];
@@ -395,6 +397,68 @@ export default class StockManager extends EventEmitter {
       price,
       held: positions.reduce((sum, p) => sum + p.quantity, 0),
       allowed: Boolean(stock) || positions.length > 0,
+    };
+  }
+
+  async #optionContext(order) {
+    const stockCtx = await this.#tradingContext({ ...order, kind: "stock" });
+    const result = await this.getOptionChain(order.symbol, order.legs[0].expiry);
+    const chain = result.ok ? result.chain : null;
+    const quotes = chain
+      ? order.legs.map((l) => chain.contracts.find((c) => c.strike === l.strike && c.right === l.right) ?? null)
+      : null;
+    return {
+      limits: stockCtx.limits,
+      account: stockCtx.account,
+      allowed: stockCtx.allowed,
+      held: stockCtx.held,
+      quotes,
+      quotesAt: chain?.at ?? 0,
+      currency: chain?.currency ?? toIbkrContract(order.symbol)?.currency ?? null,
+      multiplier: chain?.multiplier ?? 100,
+    };
+  }
+
+  /**
+   * Options Scout: candidate trades for a view on a stock, priced from the
+   * chains nearest the horizon. maxRisk is in the account's base currency.
+   */
+  async scoutOptions({ symbol, view, horizon, maxRisk } = {}) {
+    if (!VIEWS.includes(view)) return { ok: false, error: "Choose up, down or sideways." };
+    const days = HORIZONS[horizon];
+    if (!days) return { ok: false, error: "Choose a time frame." };
+    const risk = Number(maxRisk);
+    if (!(risk > 0)) return { ok: false, error: "Enter the most you're willing to lose, above zero." };
+    const first = await this.getOptionChain(symbol);
+    if (!first.ok) return first;
+    const expiries = pickExpiries(first.chain.expirations, days);
+    if (!expiries.length) return { ok: false, error: "No expiries near that time frame." };
+    const chains = [];
+    for (const expiry of expiries) {
+      const r = expiry === first.chain.expiry ? first : await this.getOptionChain(symbol, expiry);
+      if (r.ok) chains.push(r.chain);
+    }
+    if (!chains.length) return { ok: false, error: "Couldn't load the option chains." };
+
+    // The budget is in the base currency; the options trade in the stock's.
+    const account = this.#tradingAccount();
+    const currency = chains[0].currency;
+    const rate = !account?.currency || account.currency === currency ? 1 : account.rates?.[currency];
+    if (!(rate > 0)) return { ok: false, error: `Can't convert ${account?.currency} to ${currency}.` };
+    const s = chains[0].symbol;
+    const sharesHeld = account ? this.#positionsOf(s, account.id).reduce((sum, p) => sum + p.quantity, 0) : 0;
+    // Never suggest what the order limits would refuse.
+    const limits = this.getTradingLimits();
+    const room = Math.max(0, Math.min(limits.maxOrderValue, limits.maxDayValue - this.proposals.sentToday()));
+    const budget = Math.min(risk, room);
+    const capped = budget < risk ? `Sized to ${Math.round(budget).toLocaleString("en-US")} ${account?.currency ?? currency}, what your order limits in Settings allow.` : null;
+    const candidates = budget > 0 ? shortlist(chains, { view, maxRisk: budget / rate, sharesHeld }, 6) : [];
+    return {
+      ok: true,
+      capped,
+      request: { symbol: s, view, horizon, days, maxRisk: budget, baseCurrency: account?.currency ?? currency },
+      context: { ...scoutContext(chains[0], days), sharesHeld, expiries },
+      candidates,
     };
   }
 

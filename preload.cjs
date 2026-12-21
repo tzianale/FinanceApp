@@ -10,6 +10,8 @@ contextBridge.exposeInMainWorld("api", {
   getPortfolio: () => ipcRenderer.invoke("get-portfolio"),
   exportCsv: (kind) => ipcRenderer.invoke("export-csv", kind),
   getOptionChain: (symbol, expiry) => ipcRenderer.invoke("get-option-chain", symbol, expiry),
+  scoutOptions: (request) => ipcRenderer.invoke("scout-options", request),
+  proposeScoutPick: (id) => ipcRenderer.invoke("scout-propose", id),
   trading: {
     get: () => ipcRenderer.invoke("get-trading"),
     setLimits: (changes) => ipcRenderer.invoke("set-trading-limits", changes),

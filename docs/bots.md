@@ -16,3 +16,10 @@ bot  ──propose()──▶  guard (your limits)  ──▶  ticket  ──you
 - Checks (`src/trading/guard.mjs`): paper account, limit order, value per order and per day, limit price close to the last price, no short selling, stock on your watchlist or in your portfolio.
 
 Still to build: loading bots (for example a folder of scripts, or a local HTTP endpoint for external models), giving them market data, and per-bot limits.
+
+## Option orders
+
+A source can also propose an option order: `{ kind: "option", symbol, strategy, legs, quantity, limitPrice }`.
+Only strategies with a known maximum loss are accepted (`long_call`, `long_put`, `bull_call_spread`,
+`bear_put_spread`, `cash_secured_put`, `covered_call`), and the guard checks the limit against a fresh
+chain and the maximum loss against your order limits. See `parseOptionOrder` in `src/trading/guard.mjs`.

@@ -8,7 +8,10 @@
  */
 import { EventEmitter } from "node:events";
 import { randomUUID } from "node:crypto";
-import { parseOrder, checkOrder } from "./guard.mjs";
+import { parseOrder, checkOrder, parseOptionOrder, checkOptionOrder } from "./guard.mjs";
+
+const parse = (input) => (input?.kind === "option" ? parseOptionOrder(input) : parseOrder(input));
+const check = (order, ctx) => (order.kind === "option" ? checkOptionOrder(order, ctx) : checkOrder(order, ctx));
 
 const EXPIRE_MS = 15 * 60_000; // prices move; an old proposal must be made again
 const KEEP = 300; // proposals kept on disk
@@ -58,8 +61,8 @@ export default class ProposalBook extends EventEmitter {
       .reduce((sum, p) => sum + (p.valueBase ?? 0), 0);
   }
 
-  #ctx(order) {
-    return { ...this.context(order), sentToday: this.sentToday(), now: this.now() };
+  async #ctx(order) {
+    return { ...(await this.context(order)), sentToday: this.sentToday(), now: this.now() };
   }
 
   /**
@@ -67,10 +70,10 @@ export default class ProposalBook extends EventEmitter {
    * kept, and the source is told why.
    * @param {{ kind: "assistant"|"bot", name: string }} source
    */
-  propose(source, input) {
-    const { order, error } = parseOrder(input);
+  async propose(source, input) {
+    const { order, error } = parse(input);
     if (error) return { ok: false, error };
-    const result = checkOrder(order, this.#ctx(order));
+    const result = check(order, await this.#ctx(order));
     if (!result.ok) {
       return { ok: false, error: "The order doesn't pass the checks.", problems: result.checks.filter((c) => !c.ok).map((c) => c.text) };
     }
@@ -82,6 +85,8 @@ export default class ProposalBook extends EventEmitter {
       value: result.value,
       valueBase: result.valueBase,
       baseCurrency: result.baseCurrency,
+      multiplier: result.multiplier ?? null,
+      maxLoss: result.maxLoss ?? null,
       checks: result.checks,
       status: "proposed",
       createdAt: this.now(),
@@ -102,7 +107,8 @@ export default class ProposalBook extends EventEmitter {
     const p = this.get(id);
     if (!p) return { ok: false, error: "That proposal no longer exists." };
     if (p.status !== "proposed") return { ok: false, error: `This order is already ${p.status}.` };
-    const result = checkOrder(p, this.#ctx(p));
+    const ctx = await this.#ctx(p);
+    const result = check(p, ctx);
     p.checks = result.checks;
     if (!result.ok) {
       this.#save("checked", p);
@@ -116,8 +122,9 @@ export default class ProposalBook extends EventEmitter {
     this.#save("sending", p);
     try {
       p.orderId = await broker.submitOrder({
-        symbol: p.symbol, side: p.side, quantity: p.quantity, limitPrice: p.limitPrice, tif: p.tif,
-        account: this.context(p).account.id, ref: `financeapp:${p.id.slice(0, 8)}`,
+        kind: p.kind ?? "stock", symbol: p.symbol, side: p.side, quantity: p.quantity, limitPrice: p.limitPrice, tif: p.tif,
+        legs: p.legs ?? null, multiplier: p.multiplier ?? null,
+        account: ctx.account.id, ref: `financeapp:${p.id.slice(0, 8)}`,
       });
       this.#save("sent", p);
       return { ok: true, proposal: p };

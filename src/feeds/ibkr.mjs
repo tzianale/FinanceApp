@@ -531,10 +531,11 @@ export default class IbkrFeed extends PriceFeed {
    * after the user clicked Send on a ticket that passed every check.
    * @returns {Promise<number>} the order id
    */
-  async submitOrder({ symbol, side, quantity, limitPrice, tif, account, ref }) {
+  async submitOrder({ kind = "stock", symbol, side, quantity, limitPrice, tif, account, ref, legs = null, multiplier = null }) {
     if (!this.ready || !Number.isInteger(this.nextOrderId)) throw new Error("Not connected to TWS.");
-    const contract = toIbkrContract(symbol);
+    const contract = kind === "option" ? await this.#optionOrderContract(symbol, legs, multiplier) : toIbkrContract(symbol);
     if (!contract) throw new Error("IBKR feed doesn't know this market.");
+    if (!this.ready) throw new Error("Not connected to TWS.");
     const orderId = this.nextOrderId++;
     this.placedOrders.add(orderId);
     this.ib.placeOrder(orderId, contract, {
@@ -549,6 +550,28 @@ export default class IbkrFeed extends PriceFeed {
       transmit: true,
     });
     return orderId;
+  }
+
+  /**
+   * The contract for an option order: the option itself for one leg, or a
+   * combo (BAG) of both legs for a spread, so they fill together.
+   */
+  async #optionOrderContract(symbol, legs, multiplier) {
+    const underlying = toIbkrContract(symbol);
+    if (!underlying || !Array.isArray(legs) || !legs.length) return null;
+    const tradingClass = this.optionParams.get(symbol)?.tradingClass;
+    const option = (l) => ({
+      symbol: underlying.symbol, secType: "OPT", exchange: "SMART", currency: underlying.currency,
+      lastTradeDateOrContractMonth: l.expiry, strike: l.strike, right: l.right, multiplier: String(multiplier || 100),
+      ...(tradingClass ? { tradingClass } : {}),
+    });
+    if (legs.length === 1) return option(legs[0]);
+    const infos = await Promise.all(legs.map((l) => this.#contractInfo(option(l))));
+    if (infos.some((i) => !i?.conId)) throw new Error("TWS couldn't find one of the option contracts.");
+    return {
+      symbol: underlying.symbol, secType: "BAG", exchange: "SMART", currency: underlying.currency,
+      comboLegs: legs.map((l, i) => ({ conId: infos[i].conId, ratio: 1, action: l.action === "sell" ? "SELL" : "BUY", exchange: "SMART" })),
+    };
   }
 
   /** Cancels an order this app sent; other orders are left alone. */

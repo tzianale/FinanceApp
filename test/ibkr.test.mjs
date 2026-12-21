@@ -508,3 +508,35 @@ test("option chain: strikes near the price, quotes and greeks, then the requests
   const cancelled = tws.calls.filter((c) => c[0] === "cancelMktData").map((c) => c[1]);
   assert.equal(cancelled.length, 11, "every quote and the stats request are cancelled");
 });
+
+test("option orders: one leg as an option, a spread as a combo of both legs", async (t) => {
+  const { feed, tws } = makeFeed([], t);
+  tws.placeOrder = (id, contract, order) => tws.calls.push(["placeOrder", id, contract, order]);
+  tws.emit(EventName.nextValidId, 300);
+  const single = await feed.submitOrder({
+    kind: "option", symbol: "AAPL", side: "sell", quantity: 1, limitPrice: 2.5, tif: "DAY", account: "DU1", ref: "r",
+    legs: [{ action: "sell", right: "P", strike: 220, expiry: "20991224" }], multiplier: 100,
+  });
+  const [, , contract1, order1] = tws.calls.find((c) => c[0] === "placeOrder" && c[1] === single);
+  assert.deepEqual(contract1, { symbol: "AAPL", secType: "OPT", exchange: "SMART", currency: "USD", lastTradeDateOrContractMonth: "20991224", strike: 220, right: "P", multiplier: "100" });
+  assert.equal(order1.action, "SELL");
+  assert.equal(order1.orderType, "LMT");
+
+  const pending = feed.submitOrder({
+    kind: "option", symbol: "AAPL", side: "buy", quantity: 2, limitPrice: 3.4, tif: "DAY", account: "DU1", ref: "r",
+    legs: [{ action: "buy", right: "C", strike: 230, expiry: "20991224" }, { action: "sell", right: "C", strike: 240, expiry: "20991224" }], multiplier: 100,
+  });
+  await new Promise((r) => setImmediate(r));
+  const lookups = tws.calls.filter((c) => c[0] === "reqContractDetails");
+  assert.equal(lookups.length, 2, "both legs are looked up");
+  tws.emit(EventName.contractDetails, lookups[0][1], { longName: "x", contract: { conId: 111 } });
+  tws.emit(EventName.contractDetails, lookups[1][1], { longName: "x", contract: { conId: 222 } });
+  const combo = await pending;
+  const [, , contract2, order2] = tws.calls.find((c) => c[0] === "placeOrder" && c[1] === combo);
+  assert.equal(contract2.secType, "BAG");
+  assert.deepEqual(contract2.comboLegs, [
+    { conId: 111, ratio: 1, action: "BUY", exchange: "SMART" },
+    { conId: 222, ratio: 1, action: "SELL", exchange: "SMART" },
+  ]);
+  assert.deepEqual([order2.action, order2.totalQuantity, order2.lmtPrice], ["BUY", 2, 3.4]);
+});

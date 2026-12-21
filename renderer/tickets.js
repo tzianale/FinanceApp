@@ -33,8 +33,18 @@ function el(tag, className, text) {
   return node;
 }
 
-/** "Buy 4 AAPL" */
-const ticketTitle = (p) => `${p.side === "sell" ? "Sell" : "Buy"} ${p.quantity} ${p.symbol}`;
+const OPTION_LABELS = {
+  long_call: "Buy call", long_put: "Buy put", bull_call_spread: "Bull call spread",
+  bear_put_spread: "Bear put spread", cash_secured_put: "Cash-secured put", covered_call: "Covered call",
+};
+const isOption = (p) => p.kind === "option";
+/** "20270115" -> "15 Jan 27" */
+const ticketExpiry = (e) => new Date(Date.UTC(+e.slice(0, 4), +e.slice(4, 6) - 1, +e.slice(6, 8))).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+/** "buy 230 call / sell 240 call, 15 Jan 27" */
+const ticketLegs = (p) => `${p.legs.map((l) => `${l.action} ${l.strike} ${l.right === "C" ? "call" : "put"}`).join(" / ")}, ${ticketExpiry(p.legs[0].expiry)}`;
+
+/** "Buy 4 AAPL", or "Bull call spread 2 × AAPL" */
+const ticketTitle = (p) => (isOption(p) ? `${OPTION_LABELS[p.strategy] ?? "Option"} ${p.quantity} × ${p.symbol}` : `${p.side === "sell" ? "Sell" : "Buy"} ${p.quantity} ${p.symbol}`);
 
 /** One ticket card. `actions` = { review, decline, cancel } callbacks. */
 function ticketCard(p, actions) {
@@ -44,11 +54,19 @@ function ticketCard(p, actions) {
 
   const head = el("div", "flex flex-wrap items-center justify-between gap-x-4 gap-y-2");
   const title = el("div", "flex items-baseline gap-3");
-  title.append(
-    el("span", `pill ${p.side === "sell" ? "pill-sell" : "pill-buy"}`, p.side === "sell" ? "Sell" : "Buy"),
-    el("span", "font-display text-lg font-semibold tabular-nums text-granite-900", `${p.quantity} ${p.symbol}`),
-    el("span", "font-display text-[15px] font-medium tabular-nums text-granite-700", `limit ${ticketMoney(p.limitPrice, p.currency)} · ${p.tif === "GTC" ? "until cancelled" : "today"}`)
-  );
+  if (isOption(p)) {
+    title.append(
+      el("span", `pill ${p.side === "sell" ? "pill-sell" : "pill-buy"}`, OPTION_LABELS[p.strategy] ?? "Option"),
+      el("span", "font-display text-lg font-semibold tabular-nums text-granite-900", `${p.quantity} × ${p.symbol}`),
+      el("span", "font-display text-[15px] font-medium tabular-nums text-granite-700", `${ticketLegs(p)} · limit ${ticketMoney(p.limitPrice, p.currency)}`)
+    );
+  } else {
+    title.append(
+      el("span", `pill ${p.side === "sell" ? "pill-sell" : "pill-buy"}`, p.side === "sell" ? "Sell" : "Buy"),
+      el("span", "font-display text-lg font-semibold tabular-nums text-granite-900", `${p.quantity} ${p.symbol}`),
+      el("span", "font-display text-[15px] font-medium tabular-nums text-granite-700", `limit ${ticketMoney(p.limitPrice, p.currency)} · ${p.tif === "GTC" ? "until cancelled" : "today"}`)
+    );
+  }
   const status = TICKET_STATUS[p.status] ?? TICKET_STATUS.failed;
   const state = el("span", "chat-step text-granite-900");
   const lamp = el("span", `lamp ${status.lamp}`);
@@ -60,7 +78,9 @@ function ticketCard(p, actions) {
   const meta = el(
     "p",
     "mt-1 text-sm text-granite-600",
-    `Proposed by ${p.source.name} · ${ticketAgo(p.createdAt)} · about ${ticketMoney(p.value, p.currency)}`
+    isOption(p)
+      ? `Proposed by ${p.source.name} · ${ticketAgo(p.createdAt)} · ${p.strategy === "covered_call" ? "covered by your shares" : `most it can lose ${ticketMoney(p.maxLoss, p.currency)}`}`
+      : `Proposed by ${p.source.name} · ${ticketAgo(p.createdAt)} · about ${ticketMoney(p.value, p.currency)}`
   );
   card.append(head, meta);
   if (p.reason) card.append(el("p", "mt-2 max-w-prose text-[15px] text-granite-800", `“${p.reason}”`));
@@ -124,13 +144,26 @@ const ticketDialog = (() => {
       account ? `${account.id} · ${trading.demo ? "simulated demo account" : account.paper ? "paper account, no real money" : "live account"}` : "No account connected"
     );
     const list = el("dl", "flex flex-col");
-    list.append(
-      row("Order", ticketTitle(p)),
-      row("Limit price", ticketMoney(p.limitPrice, p.currency)),
-      row("Valid", p.tif === "GTC" ? "Until cancelled" : "Today only"),
-      row("Estimated value", ticketMoney(p.value, p.currency)),
-      row("Proposed by", p.source.name)
-    );
+    if (isOption(p)) {
+      const credit = p.side === "sell";
+      list.append(
+        row("Order", ticketTitle(p)),
+        row("Contracts", ticketLegs(p)),
+        row(credit ? "Limit (you receive)" : "Limit (you pay)", `${ticketMoney(p.limitPrice, p.currency)} per share`),
+        row(credit ? "Premium received" : "Total cost", ticketMoney(p.value, p.currency)),
+        row("Most it can lose", p.strategy === "covered_call" ? "Nothing beyond your shares" : ticketMoney(p.maxLoss, p.currency)),
+        row("Valid", p.tif === "GTC" ? "Until cancelled" : "Today only"),
+        row("Proposed by", p.source.name)
+      );
+    } else {
+      list.append(
+        row("Order", ticketTitle(p)),
+        row("Limit price", ticketMoney(p.limitPrice, p.currency)),
+        row("Valid", p.tif === "GTC" ? "Until cancelled" : "Today only"),
+        row("Estimated value", ticketMoney(p.value, p.currency)),
+        row("Proposed by", p.source.name)
+      );
+    }
     const parts = [title, banner, list];
     if (p.reason) parts.push(el("p", "text-[15px] text-granite-800", `“${p.reason}”`));
 

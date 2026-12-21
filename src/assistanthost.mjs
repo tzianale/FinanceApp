@@ -4,7 +4,8 @@
  * conversation, and a transcript the window can redraw after navigating.
  */
 import Anthropic from "@anthropic-ai/sdk";
-import { Assistant, MODELS, DEFAULT_MODEL } from "./assistant.mjs";
+import { Assistant, MODELS, DEFAULT_MODEL, describeError } from "./assistant.mjs";
+import { rankCandidates } from "./scoutai.mjs";
 
 export default class AssistantHost {
   /**
@@ -16,6 +17,7 @@ export default class AssistantHost {
     this.safeStorage = safeStorage;
     this.send = send;
     this.assistant = null;
+    this.scoutClient = null;
     this.transcript = []; // { role: "user"|"assistant", text, tools: string[], error?, stopped? }
   }
 
@@ -63,6 +65,7 @@ export default class AssistantHost {
     }
     this.assistant?.stop();
     this.assistant = null;
+    this.scoutClient = null;
     return { ok: true, state: this.state() };
   }
 
@@ -72,6 +75,41 @@ export default class AssistantHost {
     // Keep the conversation; the next question goes to the new model.
     if (this.assistant) this.assistant.model = model;
     return { ok: true, state: this.state() };
+  }
+
+  /**
+   * Options Scout: the app finds and prices candidates; Claude, when a key
+   * is set, ranks and explains them. The last result is kept so a pick can
+   * become an order ticket with the app's own numbers.
+   */
+  async scout(request) {
+    const result = await this.manager.scoutOptions(request);
+    if (!result.ok) return result;
+    this.lastScout = result;
+    if (!result.candidates.length) return { ...result, ranking: null };
+    const apiKey = this.#key();
+    if (!apiKey) return { ...result, ranking: null, rankError: "Add a Claude API key on the Assistant page to get Claude's comparison." };
+    try {
+      this.scoutClient ??= new Anthropic({ apiKey });
+      const ranking = await rankCandidates(this.scoutClient, this.model, result);
+      return { ...result, ranking };
+    } catch (error) {
+      return { ...result, ranking: null, rankError: describeError(error) };
+    }
+  }
+
+  /** Turns a scouted candidate into an order ticket for the user to check and send. */
+  async proposeScoutPick(id) {
+    const c = this.lastScout?.candidates.find((x) => x.id === id);
+    if (!c) return { ok: false, error: "That suggestion is no longer available. Run the scout again." };
+    return this.manager.proposeOrder(
+      { kind: "assistant", name: "Options Scout" },
+      {
+        kind: "option", symbol: c.symbol, strategy: c.strategy, quantity: c.contracts, limitPrice: c.net, tif: "DAY",
+        legs: c.legs.map((l) => ({ action: l.action, right: l.right, strike: l.strike, expiry: l.expiry })),
+        reason: `${c.label}, ${this.lastScout.request.view} view over ${this.lastScout.request.horizon}. Breakeven ${c.breakeven}, chance of profit about ${Math.round(c.pop * 100)}%.`,
+      }
+    );
   }
 
   #assistant() {

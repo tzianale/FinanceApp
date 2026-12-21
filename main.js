@@ -216,6 +216,8 @@ function registerIpc() {
   handle("decline-proposal", (_event, id) => manager.declineProposal(id));
   handle("cancel-proposal", (_event, id) => manager.cancelProposal(id));
   handle("assistant-state", () => assistant.state());
+  handle("scout-options", (_event, request) => assistant.scout(request && typeof request === "object" ? request : {}));
+  handle("scout-propose", (_event, id) => assistant.proposeScoutPick(String(id)));
   handle("assistant-ask", (_event, question) => assistant.ask(question));
   handle("assistant-stop", () => assistant.stop());
   handle("assistant-reset", () => assistant.reset());

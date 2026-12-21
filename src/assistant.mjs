@@ -246,7 +246,7 @@ export async function runTool(name, input, manager) {
       return result.ok ? { scannedAt: iso(result.at), results: result.results } : { error: result.error };
     }
     case "propose_order": {
-      const result = manager.proposeOrder(
+      const result = await manager.proposeOrder(
         { kind: "assistant", name: "Claude" },
         { symbol: input.symbol, side: input.side, quantity: input.quantity, limitPrice: input.limit_price, tif: input.time_in_force, reason: input.reason }
       );
