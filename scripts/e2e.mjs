@@ -12,6 +12,7 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { homedir } from "node:os";
 
 const [binary, outDir] = process.argv.slice(2).map((p) => resolve(p));
 if (!binary || !outDir) throw new Error("usage: node scripts/e2e.mjs <firn binary> <output dir>");
@@ -295,10 +296,34 @@ try {
     const a = await inPage("return api.assistant.state();");
     expect(a.configured, "key not handed over again from the keychain");
   });
+  await check("start at login writes an autostart entry with --hidden, and removes it", async () => {
+    // The autostart library always uses ~/.config/autostart, whatever XDG_CONFIG_HOME says.
+    const entry = join(homedir(), ".config", "autostart", "Firn AI.desktop");
+    if (existsSync(entry)) return "skipped: an entry already exists";
+    try {
+      await inPage("return api.setAppPrefs({ openAtLogin: true });");
+      expect(existsSync(entry), "no autostart entry");
+      const text = readFileSync(entry, "utf8");
+      expect(text.includes(`Exec=${binary} --hidden`), text);
+    } finally {
+      await inPage("return api.setAppPrefs({ openAtLogin: false });");
+    }
+    expect(!existsSync(entry), "entry not removed");
+  });
+
+  await check("a second launch hands over and exits", async () => {
+    const started = Date.now();
+    execFileSync(binary, [], { timeout: 15000, stdio: "ignore" });
+    const running = execFileSync("pgrep", ["-fx", binary]).toString().trim().split("\n");
+    expect(running.length === 1, `${running.length} instances`);
+    return `exited after ${Date.now() - started} ms`;
+  });
+
   await check("removing the key clears it from the keychain", async () => {
     const r = await inPage("return api.assistant.setKey(null);");
     expect(r.ok && !r.state.configured, JSON.stringify(r));
   });
+
 } finally {
   await wd("DELETE", `/session/${sid}`).catch(() => {});
   writeFileSync(join(outDir, "results.json"), JSON.stringify(results, null, 2));
