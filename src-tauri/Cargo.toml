@@ -8,7 +8,7 @@ edition = "2021"
 rust-version = "1.94"
 
 [workspace]
-members = [".", "backend"]
+members = [".", "backend", "pages", "e2e"]
 
 [lib]
 name = "firn_lib"

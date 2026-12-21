@@ -10,6 +10,7 @@ Goal: Firn AI ships as a single Rust app on Tauri 2: no Electron, no Node, no si
 4. [x] **IBKR feed in Rust:** on the ibapi crate
 5. [x] **Claude in Rust:** assistant, Options Scout, DayTrader brains (streaming tool-use loop)
 6. [x] **Delete the sidecar** and Node from the build; Tauri replaces Electron on main
+7. [x] **No Node at all:** standalone Tailwind, page tests on Boa, end-to-end checks in Rust
 
 ## AI roadmap (in order)
 

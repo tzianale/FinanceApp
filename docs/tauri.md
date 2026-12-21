@@ -27,13 +27,12 @@ cargo install tauri-cli --locked
 cargo tauri build --bundles deb,appimage
 ```
 
-- `renderer/output.css` is committed. After changing classes, rebuild it with `npm run build:css`. CI checks that the committed file is current.
-- **End-to-end checks** (Linux, WebDriver):
-  1. `XDG_CONFIG_HOME=<throwaway> FINANCEAPP_DEMO=1 FIRN_E2E_SAVE_PATH=<out>/export.csv tauri-driver &`
-  2. `node scripts/e2e.mjs src-tauri/target/debug/firn <out>`
-  - The app inherits tauri-driver's environment.
-  - The moved-key check needs a `Finance App/config.json` with an `assistantKey` in the throwaway folder.
-  - `FIRN_E2E_MODE=tws` runs it read-only against TWS paper; give it a config with a watchlist and a client ID of its own.
+- `renderer/output.css` is committed. After changing classes, rebuild it with `scripts/css.sh` (`--watch` to keep rebuilding). It downloads Tailwind's standalone binary once into `.tools/` and checks its hash. CI checks that the committed file is current.
+- **Page tests:** `cargo test -p firn-pages` runs the pages' own scripts (`markets.js`, `chartmath.js`, `markdown.js`) in [Boa](https://crates.io/crates/boa_engine), a JavaScript engine in Rust. Boa has no time zones, so the harness supplies `Intl.DateTimeFormat` from chrono-tz.
+- **End-to-end checks** (Linux; needs `tauri-driver` and `WebKitWebDriver`): `cargo build && cargo run -p firn-e2e -- target/debug/firn <out>`.
+  - It starts tauri-driver itself, with a throwaway config folder in `<out>`, so your own settings are never touched. Screenshots and `results.json` go to `<out>`.
+  - `FIRN_E2E_MODE=tws` runs it read-only against TWS paper on 7497, with client ID 27 and a watchlist of its own.
+  - The keychain is the real one: with a key already saved, the key checks are skipped.
 - **TWS check of the feed alone:** `FIRN_TWS_TEST=127.0.0.1:7497 cargo test -p firn-backend tws -- --ignored --nocapture` (client ID 27, read-only).
 - **Releases:** push a `v*` tag (`.github/workflows/release.yml`). It builds deb and AppImage, msi and nsis, and dmg for arm64 and x64.
 
@@ -70,9 +69,9 @@ cargo tauri build --bundles deb,appimage
 
 ## Verified
 
-- **Tests:** 87 backend tests (`cargo test -p firn-backend`), ported from the Node tests, plus 8 shell tests.
+- **Tests:** 87 backend tests (`cargo test -p firn-backend`), ported from the Node tests, 8 shell tests and 10 page-script tests (`firn-pages`).
   - Backend: storage, symbols, stocks, history, portfolio, activity, options, scanner, summaries, CSV, the paper-only guard and proposal book, Scout maths, the demo feed, the manager end to end, the assistant (request shape, tool loop, errors, refusals) on the SDK's mock, the Scout ranking, the key host, the DayTrader (gate, fills, P&L, loss stop, failing brain, live account refused), the brains and the facade.
-- **Demo mode end to end** (`scripts/e2e.mjs`, 23 checks): watchlist, live prices, add/remove, chart history, alerts, portfolio, CSV export with BOM, Discover, option chain, Options Scout, the paper-only guard refusing an oversized ticket, a ticket waiting for a click, the moved-key message, the key round trip through the keychain to Anthropic, the tray menu, the DayTrader starting, deciding, logging and stopping, Settings and app prefs, IBKR settings, the security checks, start at login, single instance, removing the key.
+- **Demo mode end to end** (`firn-e2e`, 23 checks): watchlist, live prices, add/remove, chart history, alerts, portfolio, CSV export with BOM, Discover, option chain, Options Scout, the paper-only guard refusing an oversized ticket, a ticket waiting for a click, the moved-key message, the key round trip through the keychain to Anthropic, the tray menu, the DayTrader starting, deciding, logging and stopping, Settings and app prefs, IBKR settings, the security checks, start at login, single instance, removing the key.
 - **TWS paper** (read-only, client ID 27):
   - The e2e passes 22 of 22 checks: it connects live, with prices, chart history, Discover, portfolio, alerts, settings and tray.
   - The feed's own test sees delayed quotes for AAPL and SIX:NESN, account data, details, 1M history, search and the scanner.

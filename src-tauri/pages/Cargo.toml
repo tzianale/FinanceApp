@@ -1,0 +1,11 @@
+[package]
+name = "firn-pages"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Tests for the pages' scripts (renderer/*.js), run in Boa"
+
+[dev-dependencies]
+boa_engine = "0.21"
+chrono = "0.4"
+chrono-tz = "0.10"

@@ -8,7 +8,7 @@ permissions:
   contents: read
 
 jobs:
-  # The app: the Rust backend and the Tauri shell.
+  # The app (backend, shell) and the pages' scripts, which run in Boa.
   rust:
     runs-on: ubuntu-22.04
     steps:
@@ -18,15 +18,9 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev
       - run: cargo test --workspace --manifest-path src-tauri/Cargo.toml
 
-  # The pages: their scripts, and the committed stylesheet matching its source.
-  pages:
+  # The committed stylesheet matches its source.
+  css:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npm test
-      - run: npm run build:css && git diff --exit-code renderer/output.css
+      - run: scripts/css.sh && git diff --exit-code renderer/output.css

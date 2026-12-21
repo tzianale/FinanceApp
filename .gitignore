@@ -1,7 +1,7 @@
-node_modules/
 .impeccable/review/
 .impeccable/mocks/
 .impeccable/questions/
 .impeccable/config.local.json
 src-tauri/target/
 src-tauri/gen/
+.tools/

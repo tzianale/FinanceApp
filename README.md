@@ -73,7 +73,7 @@ cargo test --workspace
 cargo install tauri-cli --locked && cargo tauri build
 ```
 
-Pushing a `v*` tag builds installers for all three platforms and publishes a release. Node is only needed to rebuild the stylesheet (`npm run build:css`) and for the page tests and end-to-end checks. Details and measurements: [docs/tauri.md](docs/tauri.md).
+Pushing a `v*` tag builds installers for all three platforms and publishes a release. No Node needed: `scripts/css.sh` rebuilds the stylesheet with Tailwind's standalone binary, and the page tests and end-to-end checks are Rust too. Details and measurements: [docs/tauri.md](docs/tauri.md).
 
 ## How it works
 
