@@ -63,3 +63,58 @@ window.api.getState().then(({ appPrefs, loginItemsSupported }) => {
   fillAppPrefs(appPrefs);
   document.getElementById("login-row").classList.toggle("hidden", !loginItemsSupported);
 });
+
+// Claude assistant: the key is sent to the main process once and never read back.
+const keyForm = document.getElementById("key-form");
+const keyInput = document.getElementById("claude-key");
+const keyState = document.getElementById("key-state");
+const keyRemove = document.getElementById("key-remove");
+const modelSelect = document.getElementById("claude-model");
+
+function fillAssistant(state) {
+  keyRemove.classList.toggle("hidden", !state.configured);
+  keyInput.placeholder = state.configured ? "Saved. Paste a new key to replace it." : "sk-ant-…";
+  keyInput.removeAttribute("aria-invalid");
+  if (!state.canStoreKey) {
+    keyState.textContent = "This system has no secure storage for the key, so the assistant is unavailable.";
+  } else if (state.configured) {
+    keyState.textContent =
+      state.keyProtection === "weak"
+        ? "Key saved. No system keyring was found, so it's only obscured on disk, not encrypted."
+        : "Key saved, encrypted with your system keychain.";
+  } else {
+    keyState.textContent = "Create a key in the Claude Console under API keys.";
+  }
+  modelSelect.replaceChildren(
+    ...state.models.map((m) => {
+      const option = document.createElement("option");
+      option.value = m.id;
+      option.textContent = m.label;
+      return option;
+    })
+  );
+  modelSelect.value = state.model;
+}
+
+keyForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!keyInput.value.trim()) return;
+  const result = await window.api.assistant.setKey(keyInput.value);
+  if (!result.ok) {
+    keyInput.setAttribute("aria-invalid", "true");
+    keyState.textContent = result.error;
+    return;
+  }
+  keyInput.value = "";
+  fillAssistant(result.state);
+});
+keyRemove.addEventListener("click", async () => {
+  const result = await window.api.assistant.setKey(null);
+  fillAssistant(result.state);
+  keyInput.focus();
+});
+modelSelect.addEventListener("change", async () => {
+  const result = await window.api.assistant.setModel(modelSelect.value);
+  if (result.ok) fillAssistant(result.state);
+});
+window.api.assistant.state().then(fillAssistant);

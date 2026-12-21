@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:"
+    />
+    <title>Assistant · Finance App</title>
+    <link href="./output.css" rel="stylesheet" />
+  </head>
+  <body class="flex min-h-screen flex-col">
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="brand">
+          <img src="./icon.svg" alt="" class="h-7 w-7 rounded-[3px]" />
+          <span class="max-md:sr-only">Finance App</span>
+        </div>
+        <nav class="flex items-stretch" aria-label="Main">
+          <a href="index.html" class="nav-link">Watchlist</a>
+          <a href="portfolio.html" class="nav-link">Portfolio</a>
+          <a href="discover.html" class="nav-link">Discover</a>
+          <a href="assistant.html" class="nav-link" aria-current="page">Assistant</a>
+          <a href="settings.html" class="nav-link">Settings</a>
+          <a href="about.html" class="nav-link">About</a>
+        </nav>
+        <span id="status" class="status self-center" role="status">
+          <span class="lamp lamp-off"></span><span>Connecting</span>
+        </span>
+      </div>
+    </header>
+
+    <main class="mx-auto flex w-full max-w-3xl flex-1 flex-col px-6 pt-8">
+      <div class="mb-6 flex flex-wrap items-baseline justify-between gap-4">
+        <div class="flex items-baseline gap-3">
+          <h1 class="page-title">Assistant</h1>
+          <span id="model-name" class="font-display text-sm font-medium text-granite-600"></span>
+        </div>
+        <button id="new-chat" type="button" class="btn-quiet hidden">New chat</button>
+      </div>
+
+      <section id="setup" class="panel hidden" aria-labelledby="setup-title">
+        <h2 id="setup-title" class="font-display text-xl font-semibold text-granite-900">Ask Claude about your money</h2>
+        <p class="mt-2 max-w-prose text-granite-700">
+          Claude can read your watchlist, positions, orders, trades and price history to answer
+          questions like “How concentrated is my portfolio?” It can't trade.
+        </p>
+        <p class="mt-2 max-w-prose text-granite-700">You need an Anthropic API key; usage is billed to your Anthropic account.</p>
+        <a href="settings.html#claude" class="btn mt-5 inline-block">Add API key</a>
+      </section>
+
+      <div id="suggestions" class="hidden pb-6">
+        <p class="mb-5 max-w-prose text-granite-700">
+          Claude reads your watchlist and IBKR account to answer, and can compare, explain and spot
+          risks. It can't place or change orders.
+        </p>
+        <p class="figure-label mb-3">Try asking</p>
+        <div class="grid gap-3 sm:grid-cols-2">
+          <button type="button" class="suggestion">How did my portfolio do today, and why?</button>
+          <button type="button" class="suggestion">Where is my portfolio most concentrated?</button>
+          <button type="button" class="suggestion">Which watchlist stocks are near a 52-week high or low?</button>
+          <button type="button" class="suggestion">Summarize my recent trades and their costs.</button>
+        </div>
+      </div>
+
+      <div id="log" class="flex flex-col gap-6 pb-6" aria-live="polite" aria-busy="false"></div>
+      <div class="flex-1"></div>
+
+      <form id="composer" class="sticky bottom-0 hidden bg-granite-50 pb-5 pt-2">
+        <div class="panel composer-box flex items-end gap-3 p-3">
+          <label for="question" class="sr-only">Question for Claude</label>
+          <textarea
+            id="question"
+            rows="1"
+            maxlength="4000"
+            placeholder="Ask about your watchlist or account"
+            class="chat-input max-h-48 min-h-[2.5rem] flex-1 resize-none bg-transparent px-1 py-2 text-[15px] text-granite-900 placeholder:text-granite-500"
+          ></textarea>
+          <button id="send" type="submit" class="btn">Send</button>
+          <button id="stop" type="button" class="btn-quiet hidden">Stop</button>
+        </div>
+        <p class="mt-2 text-xs text-granite-600">
+          Your questions, and the account data Claude looks up to answer them, are sent to Anthropic.
+          Claude can be wrong; this isn't financial advice.
+        </p>
+      </form>
+    </main>
+
+    <script src="status.js"></script>
+    <script src="markdown.js"></script>
+    <script src="assistant.js"></script>
+  </body>
+</html>

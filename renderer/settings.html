@@ -21,6 +21,7 @@
           <a href="index.html" class="nav-link">Watchlist</a>
           <a href="portfolio.html" class="nav-link">Portfolio</a>
           <a href="discover.html" class="nav-link">Discover</a>
+          <a href="assistant.html" class="nav-link">Assistant</a>
           <a href="settings.html" class="nav-link" aria-current="page">Settings</a>
           <a href="about.html" class="nav-link">About</a>
         </nav>
@@ -80,6 +81,31 @@
           <p id="save-state" class="text-sm text-slate-600" role="status"></p>
         </div>
       </form>
+
+      <section id="claude" class="panel mt-6 flex flex-col gap-4" aria-labelledby="claude-title">
+        <h2 id="claude-title" class="font-display text-xl font-semibold text-granite-900">Claude assistant</h2>
+        <p class="text-sm leading-relaxed text-granite-700">
+          With your own Anthropic API key, the Assistant page answers questions about your watchlist
+          and account. Your questions, and the data Claude looks up to answer them, are sent to
+          Anthropic; usage is billed to your Anthropic account. Claude can only read, never trade.
+        </p>
+        <form id="key-form" class="flex flex-col gap-1">
+          <label for="claude-key" class="text-sm font-semibold text-granite-700">API key</label>
+          <div class="flex gap-3">
+            <input id="claude-key" type="password" class="field" spellcheck="false" autocomplete="off" placeholder="sk-ant-…" aria-describedby="key-state" />
+            <button id="key-save" type="submit" class="btn shrink-0">Save key</button>
+          </div>
+          <div class="flex items-center gap-3">
+            <p id="key-state" class="text-xs text-granite-600" role="status"></p>
+            <button id="key-remove" type="button" class="row-action hidden">Remove key</button>
+          </div>
+        </form>
+        <div class="flex flex-col gap-1">
+          <label for="claude-model" class="text-sm font-semibold text-granite-700">Model</label>
+          <select id="claude-model" class="field sm:w-64"></select>
+          <p class="text-xs text-granite-600">Opus answers best; Sonnet and Haiku are faster and cost less.</p>
+        </div>
+      </section>
 
       <section class="panel mt-6 flex flex-col gap-3" aria-labelledby="app-title">
         <h2 id="app-title" class="font-display text-xl font-semibold text-granite-900">App</h2>

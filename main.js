@@ -1,6 +1,7 @@
 import path from "path";
 import { fileURLToPath } from "url";
-import { app, BrowserWindow, dialog, ipcMain, Notification, shell } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Notification, safeStorage, shell } from "electron";
+import AssistantHost from "./src/assistanthost.mjs";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { exportCsv } from "./src/csv.mjs";
@@ -12,7 +13,7 @@ import AppTray from "./src/tray.mjs";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const isMac = process.platform === "darwin";
 const isDemo = process.env.FINANCEAPP_DEMO === "1";
-const PAGES = new Set(["index.html", "portfolio.html", "discover.html", "settings.html", "about.html"]);
+const PAGES = new Set(["index.html", "portfolio.html", "discover.html", "assistant.html", "settings.html", "about.html"]);
 const ASSETS = path.join(__dirname, "assets");
 // Electron can register login items on Windows and macOS only.
 const loginItemsSupported = process.platform === "win32" || isMac;
@@ -35,6 +36,7 @@ function wasStartedAtLogin() {
 }
 
 let manager;
+let assistant;
 let tray = null;
 let mainWindow = null;
 let quitting = false;
@@ -184,6 +186,12 @@ function registerIpc() {
   ipcMain.handle("set-alert", (_event, symbol, alert) => manager.setAlert(symbol, alert));
   ipcMain.handle("get-history", (_event, symbol, range) => manager.getHistory(symbol, range));
   ipcMain.handle("search-symbols", (_event, query) => manager.searchSymbols(query));
+  ipcMain.handle("assistant-state", () => assistant.state());
+  ipcMain.handle("assistant-ask", (_event, question) => assistant.ask(question));
+  ipcMain.handle("assistant-stop", () => assistant.stop());
+  ipcMain.handle("assistant-reset", () => assistant.reset());
+  ipcMain.handle("assistant-set-key", (_event, key) => assistant.setKey(key === null ? null : String(key)));
+  ipcMain.handle("assistant-set-model", (_event, model) => assistant.setModel(String(model)));
   ipcMain.handle("scan-market", (_event, kind, market) => manager.scanMarket(String(kind), String(market)));
 }
 
@@ -210,6 +218,12 @@ if (squirrelStartup || !app.requestSingleInstanceLock()) {
     });
     manager.on("summary", (summary) => {
       if (manager.getAppPrefs().dailySummary) notify(summary);
+    });
+    assistant = new AssistantHost({
+      storage: manager.storage,
+      manager,
+      safeStorage,
+      send: (event) => broadcast("assistant-event", event),
     });
     registerIpc();
     manager.start();

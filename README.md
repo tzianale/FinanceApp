@@ -21,6 +21,7 @@ Get the latest version from [Releases](https://github.com/tzianale/FinanceApp/re
 - **Portfolio:** net liquidation, cash per currency, buying power, today's P/L per position, totals in your base currency, open orders and recent trades with commissions
 - **Account value over time** and **allocation** by position, currency and industry
 - **CSV export** of positions, orders and trades
+- **Assistant:** ask Claude about your watchlist and account, with your own Anthropic API key
 - **Discover:** top gainers, losers and most active stocks in the US, Zurich, London, Frankfurt and Tokyo, from IBKR's market scanner
 - **Alerts** for a price, a day move of X% or a new 52-week high or low
 - **Notifications** when an order fills, and a summary after the markets close
@@ -34,6 +35,8 @@ Get the latest version from [Releases](https://github.com/tzianale/FinanceApp/re
 
 ![Discover page](docs/discover.png)
 
+![Assistant](docs/assistant.png)
+
 ## Setup
 
 1. Log in to TWS or IB Gateway.
@@ -41,6 +44,8 @@ Get the latest version from [Releases](https://github.com/tzianale/FinanceApp/re
 3. In the app's Settings, pick the matching port (TWS paper 7497, live 7496; IB Gateway paper 4002, live 4001).
 
 No IBKR account? `npm run demo` shows the app with simulated prices and a sample portfolio.
+
+For the Assistant, paste an Anthropic API key (from the [Claude Console](https://platform.claude.com)) under Settings. Your questions and the data Claude looks up are sent to Anthropic; nothing is sent until you ask.
 
 ## Run from source
 
@@ -58,6 +63,8 @@ npm test
 ## How it works
 
 The main process (`src/`) holds the watchlist, alerts and the IBKR connection (`src/feeds/ibkr.mjs`, over the TWS API with [@stoqey/ib](https://github.com/stoqey/ib)). Prices are buffered per symbol and sent to the window every 2 seconds. The window (`renderer/`) talks to the main process only through a small, sandboxed preload bridge.
+
+The Assistant (`src/assistant.mjs`) runs in the main process with the [Anthropic SDK](https://github.com/anthropics/anthropic-sdk-typescript): a streaming tool-use loop over read-only tools (watchlist, portfolio, orders and trades, price history, search, scanner). The key is encrypted with the system keychain through Electron's `safeStorage`.
 
 ## License
 

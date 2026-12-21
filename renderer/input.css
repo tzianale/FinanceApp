@@ -185,6 +185,61 @@
     font-weight: 600;
     fill: theme("colors.granite.800");
   }
+  /* Assistant: the rider's question on a fir plate, Claude's answer as plain text on snow. */
+  .chat-user {
+    @apply ml-auto max-w-[80%] whitespace-pre-wrap rounded-plate bg-fir px-4 py-3 text-[15px] leading-relaxed text-white;
+  }
+  .chat-step {
+    @apply flex items-center gap-2 font-display text-[13px] font-semibold uppercase tracking-[0.06em] text-granite-600;
+  }
+  .md {
+    @apply text-[15px] leading-relaxed text-granite-900;
+  }
+  .md > * + * {
+    @apply mt-3;
+  }
+  .md ul {
+    @apply list-disc pl-5;
+  }
+  .md ol {
+    @apply list-decimal pl-5;
+  }
+  .md li + li {
+    @apply mt-1;
+  }
+  .md code {
+    @apply rounded-[3px] bg-granite-100 px-1 py-px font-mono text-[13px];
+  }
+  .md .md-heading {
+    @apply font-display text-[17px] font-semibold;
+  }
+  .md .md-table {
+    @apply overflow-x-auto;
+  }
+  .md table {
+    @apply w-full border-collapse text-sm tabular-nums;
+  }
+  .md th {
+    @apply border-b border-granite-300 py-1.5 pr-4 text-left font-display text-xs font-semibold uppercase tracking-[0.06em] text-granite-600;
+  }
+  .md .num {
+    @apply text-right;
+  }
+  .md td {
+    @apply border-b border-granite-200 py-1.5 pr-4 align-top;
+  }
+  .composer-box:has(.chat-input:focus-visible) {
+    outline: 2px solid theme("colors.granite.900");
+    outline-offset: 2px;
+    box-shadow: 0 0 0 2px theme("colors.signal.DEFAULT");
+  }
+  .chat-input:focus-visible {
+    outline: none;
+    box-shadow: none;
+  }
+  .suggestion {
+    @apply rounded-plate border border-granite-200 bg-white px-4 py-3 text-left text-[15px] text-granite-800 transition-colors hover:border-granite-400 hover:bg-granite-50;
+  }
   dialog.sheet {
     @apply rounded-plate border border-granite-200 p-0;
     box-shadow: 0 24px 48px -12px rgb(21 32 27 / 0.35);
