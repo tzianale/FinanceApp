@@ -1,4 +1,5 @@
 import PriceFeed from "./feed.mjs";
+import { demoBars } from "../history.mjs";
 
 // Rough starting points so the demo looks plausible. Not real quotes.
 const SEED_PRICES = {
@@ -31,6 +32,14 @@ export default class DemoFeed extends PriceFeed {
 
   get supportsPortfolio() {
     return true;
+  }
+
+  get supportsHistory() {
+    return true;
+  }
+
+  async getHistory(symbol, range) {
+    return demoBars(symbol, range, this.#price(symbol));
   }
 
   connect() {

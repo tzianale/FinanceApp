@@ -94,3 +94,21 @@ test("a REST quote supplies the previous close and a starting price", async (t) 
   assert.equal(trades[0].time, 1700000000000);
   assert.ok(urls[0].endsWith("/quote?symbol=AAPL&token=k%26y"));
 });
+
+test("history: a plan without candles gets a clear message", async () => {
+  const fetch = async () => ({ ok: false, status: 403 });
+  const api = new FinnhubFeed({ apiKey: "free" }, ["AAPL"], { fetch });
+  await assert.rejects(api.getHistory("AAPL", "1M"), /plan doesn't include price history/);
+});
+
+test("history: candles become bars", async () => {
+  let url;
+  const fetch = async (u) => {
+    url = u;
+    return { ok: true, status: 200, json: async () => ({ s: "ok", t: [200, 100], o: [2, 1], h: [2, 1], l: [2, 1], c: [2.5, 1.5] }) };
+  };
+  const api = new FinnhubFeed({ apiKey: "paid" }, ["AAPL"], { fetch });
+  const bars = await api.getHistory("AAPL", "1Y");
+  assert.deepEqual(bars.map((b) => [b.t, b.c]), [[100000, 1.5], [200000, 2.5]]);
+  assert.match(url, /\/stock\/candle\?symbol=AAPL&resolution=D&from=\d+&to=\d+&token=paid$/);
+});

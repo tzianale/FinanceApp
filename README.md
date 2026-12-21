@@ -16,6 +16,7 @@ Get the latest version from [Releases](https://github.com/tzianale/FinanceApp/re
 
 - **Live prices** from Interactive Brokers through TWS or IB Gateway: US stocks plus SIX, LSE, Xetra and Tokyo
 - **Day change** against the previous close, and a price chart per stock
+- **Historical charts:** click a stock for 1 day to 5 years of prices, with a crosshair to read any point
 - **Portfolio** of your IBKR positions with market value and unrealized profit/loss, totalled per currency
 - **Price alerts** as desktop notifications when a stock rises or falls past your price
 - **Tray icon** with your watchlist at a glance; closing the window keeps prices and alerts running
@@ -23,6 +24,8 @@ Get the latest version from [Releases](https://github.com/tzianale/FinanceApp/re
 - **Finnhub** as an alternative feed: free API key, US stocks and crypto
 - Open or closed status for New York, London, Zurich and Tokyo
 - Read-only: the app requests prices and positions, never orders
+
+![Price chart](docs/chart.png)
 
 ![Portfolio page](docs/portfolio.png)
 

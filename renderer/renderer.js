@@ -66,7 +66,14 @@ const latest = new Map();
 function createCard(symbol) {
   const card = els.template.content.firstElementChild.cloneNode(true);
   card.dataset.symbol = symbol;
-  card.querySelector(".symbol").textContent = symbol;
+  const title = card.querySelector(".symbol");
+  title.textContent = symbol;
+  title.setAttribute("aria-label", `Open chart for ${symbol}`);
+  title.addEventListener("click", () => openChart(latest.get(symbol)));
+  // Clicking anywhere else on the card opens the chart too.
+  card.addEventListener("click", (event) => {
+    if (!event.target.closest("button")) openChart(latest.get(symbol));
+  });
 
   const alertButton = card.querySelector(".set-alert");
   alertButton.setAttribute("aria-label", `Price alert for ${symbol}`);
@@ -211,6 +218,7 @@ function renderStocks(stocks) {
       cards.delete(symbol);
     }
   }
+  chartOnStocks(stocks);
   els.empty.classList.toggle("hidden", stocks.length > 0);
   els.count.textContent = stocks.length ? `${stocks.length} ${stocks.length === 1 ? "stock" : "stocks"}` : "";
 }

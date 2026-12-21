@@ -50,6 +50,16 @@ export default class PriceFeed extends EventEmitter {
     return false;
   }
 
+  /** Whether this feed can load price history for charts. */
+  get supportsHistory() {
+    return false;
+  }
+
+  /** Loads price bars for a chart; see src/history.mjs. */
+  getHistory() {
+    return Promise.reject(new Error("This price feed has no price history."));
+  }
+
   reference(symbol, prevClose) {
     if (this.symbols.has(symbol) && Number.isFinite(prevClose) && prevClose > 0) {
       this.emit("reference", { symbol, prevClose });

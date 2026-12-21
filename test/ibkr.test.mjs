@@ -20,6 +20,10 @@ class FakeTws extends EventEmitter {
   reqMarketDataType(type) { this.calls.push(["reqMarketDataType", type]); }
   reqMktData(reqId, contract) { this.calls.push(["reqMktData", reqId, contract.symbol ?? `conId:${contract.conId}`]); }
   reqPositions() { this.calls.push(["reqPositions"]); }
+  reqHistoricalData(reqId, contract, end, duration, barSize) {
+    this.calls.push(["reqHistoricalData", reqId, contract.symbol, duration, barSize]);
+  }
+  cancelHistoricalData(reqId) { this.calls.push(["cancelHistoricalData", reqId]); }
   cancelMktData(reqId) { this.calls.push(["cancelMktData", reqId]); }
   ready() { this.emit(EventName.nextValidId, 1); }
 }
@@ -173,4 +177,41 @@ test("the feed never sends orders", () => {
   for (const call of ["placeOrder", "cancelOrder", "reqGlobalCancel", "exerciseOptions"]) {
     assert.ok(!source.includes(call), `${call} must not be used`);
   }
+});
+
+test("history: bars arrive one by one, then 'finished'", async (t) => {
+  const { feed, tws } = makeFeed(["SIX:NESN"], t);
+  tws.ready();
+  const pending = feed.getHistory("SIX:NESN", "6M");
+  assert.deepEqual(tws.calls.at(-1), ["reqHistoricalData", 2_000_000, "NESN", "6 M", "1 day"]);
+  tws.emit(EventName.historicalData, 2_000_000, "20261218", 80, 81, 79, 80.5, 1000, 10, 80.2);
+  tws.emit(EventName.historicalData, 2_000_000, "20261217", 79, 80, 78, 79.5, 1000, 10, 79.2);
+  tws.emit(EventName.historicalData, 2_000_000, "finished-20260621-20261221", -1, -1, -1, -1, -1, -1, -1);
+  const bars = await pending;
+  assert.deepEqual(bars.map((b) => b.c), [79.5, 80.5], "sorted oldest first");
+});
+
+test("history: TWS errors become readable messages", async (t) => {
+  const { feed, tws } = makeFeed(["AAPL"], t);
+  tws.ready();
+  const paced = feed.getHistory("AAPL", "1D");
+  tws.emit(EventName.error, new Error("Historical Market Data Service error message:Max rate of messages per second has been exceeded: pacing violation"), 162, 2_000_000);
+  await assert.rejects(paced, /Try again in a minute/);
+
+  const noPerm = feed.getHistory("AAPL", "1Y");
+  tws.emit(EventName.error, new Error("Historical Market Data Service error message:No market data permissions for NASDAQ STK"), 162, 2_000_001);
+  await assert.rejects(noPerm, /no market data permissions/);
+
+  const empty = feed.getHistory("AAPL", "1W");
+  tws.emit(EventName.error, new Error("Historical Market Data Service error message:HMDS query returned no data"), 162, 2_000_002);
+  assert.deepEqual(await empty, []);
+});
+
+test("history: fails fast when not connected, and on disconnect", async (t) => {
+  const { feed, tws } = makeFeed(["AAPL"], t);
+  await assert.rejects(feed.getHistory("AAPL", "1D"), /Not connected/);
+  tws.ready();
+  const pending = feed.getHistory("AAPL", "1D");
+  tws.emit(EventName.disconnected);
+  await assert.rejects(pending, /Lost the connection/);
 });

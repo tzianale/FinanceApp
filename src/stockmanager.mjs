@@ -6,6 +6,7 @@ import DataStorage from "./datastorage.mjs";
 import Stock from "./stock.mjs";
 import { SYMBOL_PATTERN, normalizeSymbol } from "./symbol.mjs";
 import { buildPortfolio } from "./portfolio.mjs";
+import { RANGES } from "./history.mjs";
 
 const SAVE_INTERVAL_MS = 30000;
 
@@ -34,6 +35,7 @@ export default class StockManager extends EventEmitter {
     this.lastSave = 0;
     this.feed = null;
     this.rawPositions = null; // null until the feed has sent positions
+    this.historyCache = new Map(); // "symbol|range" -> { at, bars }
   }
 
   start() {
@@ -127,6 +129,38 @@ export default class StockManager extends EventEmitter {
     return { ok: true };
   }
 
+  /**
+   * Price history for the chart, cached per range so switching back is instant.
+   * @returns {Promise<{ ok: true, bars: object[], range: string, source: string, currency: string|null }
+   *                   | { ok: false, error: string }>}
+   */
+  async getHistory(symbol, range) {
+    if (!RANGES[range]) return { ok: false, error: "Unknown chart range." };
+    const stock = this.stocks.find((s) => s.symbol === symbol);
+    if (!stock) return { ok: false, error: "That stock isn't on your list." };
+    const feed = this.feed;
+    if (!feed?.supportsHistory) return { ok: false, error: "This price feed has no price history." };
+
+    const key = `${symbol}|${range}`;
+    const cached = this.historyCache.get(key);
+    let bars = cached && Date.now() - cached.at < RANGES[range].cacheMs ? cached.bars : null;
+    if (!bars) {
+      try {
+        bars = await feed.getHistory(symbol, range);
+      } catch (error) {
+        return { ok: false, error: error.message };
+      }
+      if (feed !== this.feed) return { ok: false, error: "The price feed changed. Try again." };
+      this.historyCache.set(key, { at: Date.now(), bars });
+    }
+    return { ok: true, bars, range, source: this.#sourceName(), currency: stock.currency };
+  }
+
+  #sourceName() {
+    if (this.demo) return "Demo data";
+    return this.storage.getSettings().provider === "finnhub" ? "Finnhub" : "Interactive Brokers";
+  }
+
   getPortfolio() {
     const supported = Boolean(this.feed?.supportsPortfolio);
     if (!supported || this.rawPositions === null) {
@@ -150,6 +184,7 @@ export default class StockManager extends EventEmitter {
     else if (settings.provider === "finnhub") this.feed = new FinnhubFeed({ apiKey: this.storage.getAPIKey() }, symbols);
     else this.feed = new IbkrFeed(settings.ibkr, symbols);
     this.rawPositions = null;
+    this.historyCache.clear();
     this.emit("portfolio", this.getPortfolio());
 
     this.feed.on("status", (state) => {

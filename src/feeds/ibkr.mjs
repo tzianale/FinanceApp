@@ -1,9 +1,12 @@
 import { IBApi, EventName, IBApiTickType as TickType } from "@stoqey/ib";
 import PriceFeed from "./feed.mjs";
 import { toIbkrContract } from "../symbol.mjs";
+import { RANGES, parseIbkrTime, cleanBars } from "../history.mjs";
 
 // Position price requests use their own id range so they never clash with the watchlist's.
 const POSITION_REQ_BASE = 1_000_000;
+const HISTORY_REQ_BASE = 2_000_000;
+const HISTORY_TIMEOUT_MS = 30_000;
 
 /** Real-time where the account has a subscription, 15-minute delayed otherwise. */
 const MARKET_DATA_DELAYED_FALLBACK = 3;
@@ -48,11 +51,41 @@ export default class IbkrFeed extends PriceFeed {
     this.positions = new Map(); // "account|conId" -> raw position
     this.positionsByReq = new Map(); // reqId -> "account|conId"
     this.nextPositionReqId = POSITION_REQ_BASE;
+    this.histories = new Map(); // reqId -> pending history request
+    this.nextHistoryReqId = HISTORY_REQ_BASE;
     this.portfolioDirty = false;
   }
 
   get supportsPortfolio() {
     return true;
+  }
+
+  get supportsHistory() {
+    return true;
+  }
+
+  /**
+   * Loads price bars for a chart.
+   * @param {string} symbol
+   * @param {keyof RANGES} range
+   * @returns {Promise<{ t: number, o: number, h: number, l: number, c: number }[]>}
+   */
+  getHistory(symbol, range) {
+    if (!this.ready) return Promise.reject(new Error("Not connected to TWS or IB Gateway."));
+    const contract = toIbkrContract(symbol);
+    if (!contract) return Promise.reject(new Error("IBKR feed doesn't know this market."));
+    const [duration, barSize] = RANGES[range].ibkr;
+    const reqId = this.nextHistoryReqId++;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.histories.delete(reqId);
+        this.ib?.cancelHistoricalData(reqId);
+        reject(new Error("TWS didn't send the price history in time. Try again."));
+      }, HISTORY_TIMEOUT_MS);
+      this.histories.set(reqId, { bars: [], resolve, reject, timer });
+      // Regular trading hours only (useRTH 1); formatDate 2 gives epoch seconds for intraday bars.
+      this.ib.reqHistoricalData(reqId, contract, "", duration, barSize, "TRADES", 1, 2, false);
+    });
   }
 
   connect() {
@@ -76,6 +109,17 @@ export default class IbkrFeed extends PriceFeed {
     ib.on(EventName.position, (account, contract, quantity, avgCost) => {
       if (this.ib !== ib) return;
       this.#handlePosition(account, contract, Number(quantity), Number(avgCost));
+    });
+
+    ib.on(EventName.historicalData, (reqId, time, open, high, low, close) => {
+      if (this.ib !== ib) return;
+      const request = this.histories.get(reqId);
+      if (!request) return;
+      if (String(time).startsWith("finished")) {
+        this.#finishHistory(reqId, null);
+        return;
+      }
+      request.bars.push({ t: parseIbkrTime(time), o: open, h: high, l: low, c: close });
     });
 
     ib.on(EventName.positionEnd, () => {
@@ -214,7 +258,33 @@ export default class IbkrFeed extends PriceFeed {
     });
   }
 
+  #finishHistory(reqId, error) {
+    const request = this.histories.get(reqId);
+    if (!request) return;
+    this.histories.delete(reqId);
+    clearTimeout(request.timer);
+    if (error) request.reject(error);
+    else request.resolve(cleanBars(request.bars));
+  }
+
+  /** Turns TWS's history errors into something a person can act on. */
+  #historyError(code, error) {
+    const text = String(error?.message ?? "");
+    if (code === CODES.NO_SECURITY) return new Error("IBKR has no stock with this symbol.");
+    if (/pacing/i.test(text)) return new Error("IBKR limits how fast history loads. Try again in a minute.");
+    if (/permission|subscription/i.test(text)) {
+      return new Error("Your IBKR account has no market data permissions for this history.");
+    }
+    return new Error(`TWS couldn't load the history${text ? `: ${text}` : "."}`);
+  }
+
   #handleError(error, code, reqId) {
+    if (this.histories.has(reqId)) {
+      // "HMDS query returned no data" means an empty range, not a failure.
+      if (/no data/i.test(String(error?.message ?? ""))) this.#finishHistory(reqId, null);
+      else this.#finishHistory(reqId, this.#historyError(code, error));
+      return;
+    }
     const symbol = this.symbolsByReq.get(reqId);
     if (code === CODES.NO_SECURITY && symbol) {
       this.emit("symbol-error", { symbol, message: "IBKR has no stock with this symbol." });
@@ -251,6 +321,9 @@ export default class IbkrFeed extends PriceFeed {
     // Positions are sent again after reconnecting; keep showing the last known ones until then.
     this.positions.clear();
     this.positionsByReq.clear();
+    for (const reqId of [...this.histories.keys()]) {
+      this.#finishHistory(reqId, new Error("Lost the connection to TWS."));
+    }
     if (ib) {
       try {
         ib.disconnect();

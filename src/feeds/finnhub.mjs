@@ -1,5 +1,6 @@
 import WebSocket from "ws";
 import PriceFeed from "./feed.mjs";
+import { RANGES, cleanBars } from "../history.mjs";
 
 const ENDPOINT = "wss://ws.finnhub.io";
 const REST = "https://finnhub.io/api/v1";
@@ -97,6 +98,33 @@ export default class FinnhubFeed extends PriceFeed {
     } catch {
       this.quoted.delete(symbol); // try again on the next connect
     }
+  }
+
+  get supportsHistory() {
+    return true;
+  }
+
+  /**
+   * Candles from Finnhub's REST API. Most free keys aren't allowed to use it,
+   * in which case the chart explains that instead.
+   */
+  async getHistory(symbol, range) {
+    if (!this.apiKey) throw new Error("Add a Finnhub API key in Settings first.");
+    const [resolution, span] = RANGES[range].finnhub;
+    const to = Math.floor(Date.now() / 1000);
+    const from = to - Math.floor(span / 1000);
+    const url =
+      `${this.rest}/stock/candle?symbol=${encodeURIComponent(symbol)}&resolution=${resolution}` +
+      `&from=${from}&to=${to}&token=${encodeURIComponent(this.apiKey)}`;
+    const res = await this.fetch(url);
+    if (res.status === 401 || res.status === 403) {
+      throw new Error("Your Finnhub plan doesn't include price history. Switch to IBKR in Settings for charts.");
+    }
+    if (!res.ok) throw new Error(`Finnhub couldn't load the history (HTTP ${res.status}).`);
+    const data = await res.json();
+    if (data.s === "no_data") return [];
+    if (data.s !== "ok" || !Array.isArray(data.t)) throw new Error("Finnhub sent no usable history.");
+    return cleanBars(data.t.map((t, i) => ({ t: t * 1000, o: data.o[i], h: data.h[i], l: data.l[i], c: data.c[i] })));
   }
 
   onUnsubscribe(symbol) {

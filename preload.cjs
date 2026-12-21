@@ -10,6 +10,7 @@ contextBridge.exposeInMainWorld("api", {
   getPortfolio: () => ipcRenderer.invoke("get-portfolio"),
   onPortfolio: (callback) => ipcRenderer.on("portfolio-update", (_event, portfolio) => callback(portfolio)),
   setAlert: (symbol, alert) => ipcRenderer.invoke("set-alert", symbol, alert),
+  getHistory: (symbol, range) => ipcRenderer.invoke("get-history", symbol, range),
   setAppPrefs: (changes) => ipcRenderer.invoke("set-app-prefs", changes),
   onAppPrefs: (callback) => ipcRenderer.on("app-prefs", (_event, prefs) => callback(prefs)),
 });
