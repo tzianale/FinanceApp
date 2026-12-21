@@ -2,6 +2,8 @@
 
 An AI trading desk for Interactive Brokers: watchlist, portfolio, charts and option chains, with Claude as assistant, options scout and day trader on your paper account. Styled like an alpine lift status board; built in Rust on Tauri 2, with Tailwind CSS.
 
+See it at [tzialexis.ch/projects/firn-ai](https://tzialexis.ch/projects/firn-ai/).
+
 ![Firn AI watchlist](docs/screenshot.png)
 
 ## Download
