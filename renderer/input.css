@@ -51,13 +51,13 @@
     @apply sticky top-0 z-30 bg-fir text-white;
   }
   .topbar-inner {
-    @apply mx-auto flex h-14 max-w-6xl items-stretch justify-between gap-4 px-6;
+    @apply mx-auto flex h-14 max-w-6xl items-stretch justify-between gap-4 px-4 lg:px-6;
   }
   .brand {
     @apply flex items-center gap-2.5 font-display text-lg font-semibold uppercase tracking-[0.06em] text-white;
   }
   .nav-link {
-    @apply flex items-center whitespace-nowrap px-3 font-display text-[15px] font-semibold uppercase tracking-[0.06em] text-fir-100 transition-colors hover:bg-fir-700 hover:text-white;
+    @apply flex items-center whitespace-nowrap px-2 font-display text-[13px] font-semibold uppercase tracking-[0.04em] text-fir-100 transition-colors hover:bg-fir-700 hover:text-white lg:px-3 lg:text-[15px] lg:tracking-[0.06em];
   }
   .nav-link[aria-current="page"] {
     @apply text-white;
@@ -236,6 +236,34 @@
   .chat-input:focus-visible {
     outline: none;
     box-shadow: none;
+  }
+  /* Option chain: calls | strike | puts, the stock's price ruled in between. */
+  .chain thead th {
+    @apply bg-granite-50 px-2.5 py-2 font-display text-xs font-semibold uppercase tracking-[0.08em] text-granite-600;
+  }
+  .chain .chain-sides th {
+    @apply border-b border-granite-200 text-granite-900;
+  }
+  .chain .chain-cols th {
+    @apply border-b border-granite-200 whitespace-nowrap;
+  }
+  .chain td {
+    @apply whitespace-nowrap px-2.5 py-1.5 text-sm text-granite-800;
+  }
+  .chain tbody tr {
+    @apply border-b border-granite-100;
+  }
+  .chain .itm {
+    @apply bg-granite-100;
+  }
+  .chain .strike-col {
+    @apply border-x border-granite-200 bg-white px-4 text-center font-display text-[15px] font-semibold text-granite-900;
+  }
+  .chain thead .strike-col {
+    @apply bg-granite-50 text-xs;
+  }
+  .chain .price-row td {
+    @apply border-y-2 border-fir bg-fir-100 py-1 text-center font-display text-[13px] font-semibold uppercase tracking-[0.06em] text-fir;
   }
   /* Order tickets: a waiting ticket carries the signal edge, since it needs the user. */
   .ticket {

@@ -5,6 +5,7 @@ import { RANGES, parseIbkrTime, cleanBars } from "../history.mjs";
 import { executionView, buildTrades, orderView, isFinishedOrder } from "../activity.mjs";
 import { parseTradingHours } from "../sessions.mjs";
 import { SCANS, locationsFromXml, pickLocationCodes, scanSymbol, changePct } from "../scanner.mjs";
+import { futureExpirations, strikesNear } from "../options.mjs";
 
 // Position price requests use their own id range so they never clash with the watchlist's.
 const POSITION_REQ_BASE = 1_000_000;
@@ -17,6 +18,9 @@ const CONTRACT_REQ_BASE = 7_000_000;
 const NAME_REQ_BASE = 7_500_000;
 const SCAN_REQ_BASE = 8_000_000;
 const SNAPSHOT_REQ_BASE = 9_000_000;
+const OPTION_REQ_BASE = 10_000_000;
+const OPTION_QUOTE_MS = 6_000; // how long option quotes stream before the chain is returned
+const OPTION_PARAMS_TTL_MS = 60 * 60_000;
 const SCAN_ROWS = 15;
 const SCAN_TIMEOUT_MS = 15_000;
 const SCAN_PARAMS_TIMEOUT_MS = 20_000;
@@ -139,6 +143,10 @@ export default class IbkrFeed extends PriceFeed {
     this.nextSnapshotReqId = SNAPSHOT_REQ_BASE;
     this.nameLookups = new Map(); // reqId -> done(name)
     this.nextNameReqId = NAME_REQ_BASE;
+    this.nextOptionReqId = OPTION_REQ_BASE;
+    this.optionQuoteMs = OPTION_QUOTE_MS;
+    this.optionReqs = new Map(); // reqId -> option-chain request part, see getOptionChain()
+    this.optionParams = new Map(); // symbol -> { at, conId, tradingClass, multiplier, expirations, strikes }
     this.locationCodes = null; // promise of market key -> scanner location code
     this.scannerParams = null; // resolver while reqScannerParameters runs
   }
@@ -364,7 +372,7 @@ export default class IbkrFeed extends PriceFeed {
       if (this.ib !== ib) return;
       const lookup = this.nameLookups.get(reqId);
       if (lookup) {
-        lookup({ name: niceCompanyName(details.longName), industry: details.industry || null });
+        lookup({ name: niceCompanyName(details.longName), industry: details.industry || null, conId: details.contract?.conId ?? null });
         return;
       }
       const symbol = this.contractReqs.get(reqId);
@@ -441,7 +449,39 @@ export default class IbkrFeed extends PriceFeed {
       this.flush();
     });
 
+    // Option chains: strikes and expirations, then quotes, greeks, volume and open interest.
+    ib.on(EventName.securityDefinitionOptionParameter, (reqId, exchange, conId, tradingClass, multiplier, expirations, strikes) => {
+      const req = this.optionReqs.get(reqId);
+      if (req?.kind === "params") req.rows.push({ exchange, tradingClass, multiplier, expirations, strikes });
+    });
+    ib.on(EventName.securityDefinitionOptionParameterEnd, (reqId) => {
+      const req = this.optionReqs.get(reqId);
+      if (req?.kind === "params") req.done();
+    });
+    ib.on(EventName.tickSize, (reqId, field, value) => {
+      if (this.ib === ib) this.#optionTick(reqId, field, value);
+    });
+    ib.on(EventName.tickGeneric, (reqId, field, value) => {
+      if (this.ib === ib) this.#optionTick(reqId, field, value);
+    });
+    ib.on(EventName.tickOptionComputation, (reqId, field, _attrib, iv, delta, optPrice, _pv, gamma, vega, theta) => {
+      const req = this.optionReqs.get(reqId);
+      if (this.ib !== ib || req?.kind !== "quote") return;
+      // Model values (13, delayed 83) are the steadiest; bid/ask/last ones fill in when there's no model.
+      const model = field === 13 || field === 83;
+      if (field >= 80) req.delayed = true;
+      if (!model && req.c.delta !== null) return;
+      const ok = (v) => Number.isFinite(v) && Math.abs(v) < 1e10;
+      if (ok(iv) && iv > 0) req.c.iv = iv;
+      if (ok(delta)) req.c.delta = delta;
+      if (ok(gamma)) req.c.gamma = gamma;
+      if (ok(vega)) req.c.vega = vega;
+      if (ok(theta)) req.c.theta = theta;
+      if (model && ok(optPrice) && optPrice > 0) req.c.model = optPrice;
+    });
+
     ib.on(EventName.tickPrice, (reqId, field, value) => {
+      if (this.ib === ib && this.#optionTick(reqId, field, value)) return;
       if (this.ib !== ib) return;
       this.#handleTick(reqId, field, value);
     });
@@ -476,6 +516,10 @@ export default class IbkrFeed extends PriceFeed {
   close() {
     super.close();
     this.#teardown();
+  }
+
+  get supportsOptions() {
+    return true;
   }
 
   get supportsOrders() {
@@ -640,8 +684,8 @@ export default class IbkrFeed extends PriceFeed {
     });
   }
 
-  /** Company name and industry for one contract, or null. */
-  #contractInfo(conId) {
+  /** Company name, industry and conId for a conId or a contract, or null. */
+  #contractInfo(conIdOrContract) {
     return new Promise((resolve) => {
       const reqId = this.nextNameReqId++;
       const timer = setTimeout(() => done(null), SNAPSHOT_TIMEOUT_MS);
@@ -651,8 +695,140 @@ export default class IbkrFeed extends PriceFeed {
         resolve(info);
       };
       this.nameLookups.set(reqId, done);
-      this.ib.reqContractDetails(reqId, { conId, exchange: "SMART" });
+      const contract = typeof conIdOrContract === "object" ? conIdOrContract : { conId: conIdOrContract, exchange: "SMART" };
+      this.ib.reqContractDetails(reqId, contract);
     });
+  }
+
+  /**
+   * The option chain of one stock for one expiry: strikes near the price,
+   * calls and puts with quotes, greeks, volume and open interest, plus the
+   * stock's total option volume, open interest and volatility.
+   * @returns {Promise<object>} see the demo feed for the shape
+   */
+  async getOptionChain(symbol, expiry = null, knownPrice = null) {
+    if (!this.ready) throw new Error("Not connected to TWS.");
+    const underlying = toIbkrContract(symbol);
+    if (!underlying) throw new Error("IBKR feed doesn't know this market.");
+    const params = await this.#optionParams(symbol, underlying);
+    const expirations = futureExpirations(params.expirations);
+    if (!expirations.length) throw new Error("No option expirations found for this stock.");
+    const chosen = expirations.includes(expiry) ? expiry : expirations[0];
+
+    // The stock's price: the one the app already has, else a snapshot.
+    let price = Number.isFinite(knownPrice) && knownPrice > 0 ? knownPrice : null;
+    if (!price) {
+      const snap = await this.#snapshot(params.conId);
+      price = snap?.last ?? snap?.close ?? null;
+    }
+    if (!price) throw new Error("No price for this stock right now, so the strikes near it can't be chosen.");
+
+    const strikes = strikesNear(params.strikes, price, 20, 0.2);
+    const base = { symbol: underlying.symbol, secType: "OPT", exchange: "SMART", currency: underlying.currency, lastTradeDateOrContractMonth: chosen, multiplier: params.multiplier, tradingClass: params.tradingClass };
+    const quotes = [];
+    for (const strike of strikes) {
+      for (const right of ["C", "P"]) {
+        const id = this.nextOptionReqId++;
+        const req = { kind: "quote", c: { strike, right, bid: null, ask: null, last: null, model: null, volume: null, openInterest: null, iv: null, delta: null, gamma: null, vega: null, theta: null }, delayed: false, noData: false, error: null };
+        this.optionReqs.set(id, req);
+        quotes.push([id, req]);
+        this.ib.reqMktData(id, { ...base, strike, right }, "101", false, false);
+      }
+    }
+    const statsId = this.nextOptionReqId++;
+    const stats = { kind: "stats", callVolume: null, putVolume: null, callOpenInterest: null, putOpenInterest: null, iv: null, hv: null };
+    this.optionReqs.set(statsId, stats);
+    this.ib.reqMktData(statsId, { ...underlying, conId: params.conId }, "100,101,104,106", false, false);
+
+    await new Promise((resolve) => setTimeout(resolve, this.optionQuoteMs));
+    for (const [id] of quotes) {
+      this.optionReqs.delete(id);
+      if (this.ib) this.ib.cancelMktData(id);
+    }
+    this.optionReqs.delete(statsId);
+    this.ib?.cancelMktData(statsId);
+
+    const contracts = quotes.map(([, q]) => q.c).filter((c) => c.bid || c.ask || c.last || c.model || c.volume || c.openInterest);
+    const noData = quotes.length > 0 && quotes.every(([, q]) => q.noData);
+    if (!contracts.length) {
+      throw new Error(noData ? "Your IBKR account has no options market data (for US options: the OPRA subscription)." : "IBKR sent no option prices for this expiry. Try another one.");
+    }
+    return {
+      symbol,
+      currency: underlying.currency,
+      price,
+      multiplier: Number(params.multiplier) || 100,
+      expirations,
+      expiry: chosen,
+      delayed: quotes.some(([, q]) => q.delayed),
+      contracts,
+      totals: { callVolume: stats.callVolume, putVolume: stats.putVolume, callOpenInterest: stats.callOpenInterest, putOpenInterest: stats.putOpenInterest },
+      impliedVolatility: stats.iv,
+      historicalVolatility: stats.hv,
+      at: Date.now(),
+    };
+  }
+
+  /** Expirations and strikes for a stock, kept an hour. */
+  async #optionParams(symbol, underlying) {
+    const cached = this.optionParams.get(symbol);
+    if (cached && Date.now() - cached.at < OPTION_PARAMS_TTL_MS) return cached;
+    const info = await this.#contractInfo(underlying);
+    if (!info?.conId) throw new Error("TWS couldn't find this stock.");
+    const rows = await new Promise((resolve, reject) => {
+      const reqId = this.nextOptionReqId++;
+      const req = { kind: "params", rows: [] };
+      const finish = () => {
+        clearTimeout(timer);
+        this.optionReqs.delete(reqId);
+      };
+      const timer = setTimeout(() => {
+        finish();
+        reject(new Error("TWS didn't send the option chain in time."));
+      }, SNAPSHOT_TIMEOUT_MS);
+      req.done = () => {
+        finish();
+        resolve(req.rows);
+      };
+      req.fail = (error) => {
+        finish();
+        reject(error);
+      };
+      this.optionReqs.set(reqId, req);
+      this.ib.reqSecDefOptParams(reqId, underlying.symbol, "", "STK", info.conId);
+    });
+    // SMART lists every strike and expiry across exchanges; use the main trading class.
+    const smart = rows.filter((r) => r.exchange === "SMART");
+    const pick = (smart.length ? smart : rows).sort((a, b) => b.expirations.length - a.expirations.length)[0];
+    if (!pick) throw new Error("This stock has no listed options.");
+    const params = { at: Date.now(), conId: info.conId, tradingClass: pick.tradingClass, multiplier: pick.multiplier || "100", expirations: [...pick.expirations], strikes: [...pick.strikes] };
+    this.optionParams.set(symbol, params);
+    return params;
+  }
+
+  /** Routes a tick for an option-chain request. Returns true when it was one. */
+  #optionTick(reqId, field, value) {
+    const req = this.optionReqs.get(reqId);
+    if (!req) return false;
+    if (!Number.isFinite(value) || value < 0 || value > 1e12) return true;
+    if (req.kind === "quote") {
+      const c = req.c;
+      if (field >= 66) req.delayed = true;
+      if (field === 1 || field === 66) c.bid = value || null;
+      else if (field === 2 || field === 67) c.ask = value || null;
+      else if (field === 4 || field === 68) c.last = value || null;
+      else if ((field === 9 || field === 75) && !c.last) c.last = value || null;
+      else if (field === 8 || field === 74) c.volume = Math.round(value);
+      else if (field === 27 || field === 28 || field === 22) c.openInterest = Math.round(value);
+    } else if (req.kind === "stats") {
+      if (field === 29) req.callVolume = Math.round(value);
+      else if (field === 30) req.putVolume = Math.round(value);
+      else if (field === 27) req.callOpenInterest = Math.round(value);
+      else if (field === 28) req.putOpenInterest = Math.round(value);
+      else if (field === 24) req.iv = value;
+      else if (field === 23) req.hv = value;
+    }
+    return true;
   }
 
   #account(id) {
@@ -823,6 +999,16 @@ export default class IbkrFeed extends PriceFeed {
   }
 
   #handleError(error, code, reqId) {
+    const optionReq = this.optionReqs.get(reqId);
+    if (optionReq) {
+      if (optionReq.kind === "params") optionReq.fail(new Error(`TWS has no options for this stock: ${error?.message ?? code}`));
+      else if (optionReq.kind === "quote") {
+        // 354/10089/10090/10091/10167: no market data subscription for options; 200: no such contract.
+        if (CODES.NOT_SUBSCRIBED.includes(code) || [10089, 10090, 10091].includes(code)) optionReq.noData = true;
+        if (code !== 10167) optionReq.error = code;
+      }
+      return;
+    }
     // Order ids and request ids are separate in TWS; errors for this app's orders come with the order id.
     if (this.placedOrders.has(reqId)) {
       if (!ORDER_NOTICES.has(code)) this.emit("order-error", { orderId: reqId, message: orderErrorText(code, error) });
@@ -876,6 +1062,8 @@ export default class IbkrFeed extends PriceFeed {
 
   #teardown() {
     clearTimeout(this.reconnectTimer);
+    for (const req of [...this.optionReqs.values()]) req.fail?.(new Error("The connection to TWS was lost."));
+    this.optionReqs.clear();
     clearInterval(this.activityTimer);
     this.activityTimer = null;
     clearInterval(this.contractTimer);

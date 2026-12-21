@@ -23,6 +23,7 @@ Get the latest version from [Releases](https://github.com/tzianale/FinanceApp/re
 - **CSV export** of positions, orders and trades
 - **Assistant:** ask Claude about your watchlist and account, with your own Anthropic API key
 - **Order tickets (paper only):** Claude drafts a limit order, the app checks it against your limits, and only your click sends it
+- **Options:** a stock's option chain by expiry, with bid/ask, volume, open interest, implied volatility and delta, plus total call and put volume
 - **Discover:** top gainers, losers and most active stocks in the US, Zurich, London, Frankfurt and Tokyo, from IBKR's market scanner
 - **Alerts** for a price, a day move of X% or a new 52-week high or low
 - **Notifications** when an order fills, and a summary after the markets close
@@ -35,6 +36,8 @@ Get the latest version from [Releases](https://github.com/tzianale/FinanceApp/re
 ![Portfolio page](docs/portfolio.png)
 
 ![Discover page](docs/discover.png)
+
+![Options](docs/options.png)
 
 ![Assistant](docs/assistant.png)
 

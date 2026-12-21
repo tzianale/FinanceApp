@@ -455,3 +455,56 @@ test("scan errors explain missing market data", async (t) => {
   tws.emit(EventName.error, new Error("Scanner subscription not permitted"), 162, sub[1]);
   await assert.rejects(result, /no market data for this market/);
 });
+
+test("option chain: strikes near the price, quotes and greeks, then the requests are cancelled", async (t) => {
+  const { feed, tws } = makeFeed([], t);
+  feed.optionQuoteMs = 30;
+  tws.reqSecDefOptParams = (reqId, symbol, fut, secType, conId) => tws.calls.push(["reqSecDefOptParams", reqId, symbol, conId]);
+  const mkt = [];
+  tws.reqMktData = (reqId, contract, ticks) => {
+    tws.calls.push(["reqMktData", reqId]);
+    mkt.push({ reqId, contract, ticks });
+  };
+  tws.ready();
+  const chain = feed.getOptionChain("AAPL", null, 231);
+  await new Promise((r) => setImmediate(r));
+  const [, detailsReq] = tws.calls.find((c) => c[0] === "reqContractDetails");
+  tws.emit(EventName.contractDetails, detailsReq, { longName: "APPLE INC", contract: { conId: 265598 } });
+  await new Promise((r) => setImmediate(r));
+  const [, paramsReq, sym, conId] = tws.calls.find((c) => c[0] === "reqSecDefOptParams");
+  assert.deepEqual([sym, conId], ["AAPL", 265598]);
+  tws.emit(EventName.securityDefinitionOptionParameter, paramsReq, "CBOE", 265598, "AAPL", "100", ["20991224"], [230]);
+  tws.emit(EventName.securityDefinitionOptionParameter, paramsReq, "SMART", 265598, "AAPL", "100", ["20201218", "20991224", "21000115"], [150, 220, 225, 230, 235, 240, 400]);
+  tws.emit(EventName.securityDefinitionOptionParameterEnd, paramsReq);
+  await new Promise((r) => setImmediate(r));
+
+  const quotes = mkt.filter((m) => m.contract.secType === "OPT");
+  assert.deepEqual([...new Set(quotes.map((q) => q.contract.strike))], [220, 225, 230, 235, 240], "far strikes dropped");
+  assert.equal(quotes.length, 10);
+  assert.ok(quotes.every((q) => q.contract.lastTradeDateOrContractMonth === "20991224" && q.contract.tradingClass === "AAPL"), "first future expiry");
+  const stats = mkt.find((m) => m.contract.secType === "STK");
+  assert.equal(stats.ticks, "100,101,104,106");
+
+  const call230 = quotes.find((q) => q.contract.strike === 230 && q.contract.right === "C").reqId;
+  tws.emit(EventName.tickPrice, call230, 66, 3.1); // delayed bid
+  tws.emit(EventName.tickPrice, call230, 67, 3.3);
+  tws.emit(EventName.tickSize, call230, 74, 1250);
+  tws.emit(EventName.tickSize, call230, 27, 8800);
+  tws.emit(EventName.tickOptionComputation, call230, 83, 0, 0.26, 0.52, 3.2, 0, 0.03, 0.12, -0.08, 231);
+  tws.emit(EventName.tickSize, stats.reqId, 29, 51000);
+  tws.emit(EventName.tickSize, stats.reqId, 30, 38000);
+  tws.emit(EventName.tickGeneric, stats.reqId, 24, 0.27);
+
+  const result = await chain;
+  assert.equal(result.expiry, "20991224");
+  assert.ok(result.delayed);
+  assert.deepEqual(result.contracts.map((c) => `${c.strike}${c.right}`), ["230C"], "only contracts that got data");
+  assert.deepEqual(
+    { bid: result.contracts[0].bid, ask: result.contracts[0].ask, volume: result.contracts[0].volume, oi: result.contracts[0].openInterest, iv: result.contracts[0].iv, delta: result.contracts[0].delta },
+    { bid: 3.1, ask: 3.3, volume: 1250, oi: 8800, iv: 0.26, delta: 0.52 }
+  );
+  assert.deepEqual(result.totals, { callVolume: 51000, putVolume: 38000, callOpenInterest: null, putOpenInterest: null });
+  assert.equal(result.impliedVolatility, 0.27);
+  const cancelled = tws.calls.filter((c) => c[0] === "cancelMktData").map((c) => c[1]);
+  assert.equal(cancelled.length, 11, "every quote and the stats request are cancelled");
+});

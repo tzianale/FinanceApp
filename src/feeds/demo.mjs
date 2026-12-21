@@ -2,6 +2,10 @@ import PriceFeed from "./feed.mjs";
 import { demoBars } from "../history.mjs";
 import { IBKR_MARKETS, marketName } from "../symbol.mjs";
 import { parseTradingHours } from "../sessions.mjs";
+import { blackScholes, futureExpirations, strikesNear, timeToExpiry, chainSummary } from "../options.mjs";
+
+// Typical implied volatility per demo stock.
+const DEMO_IV = { AAPL: 0.24, MSFT: 0.22, NVDA: 0.48, TSLA: 0.55, AMZN: 0.3, GOOGL: 0.27, META: 0.33, "SIX:NESN": 0.17, "SIX:ROG": 0.2, "SIX:UBSG": 0.28 };
 
 // Regular sessions for the demo's markets, sent the way IBKR sends liquid hours.
 const DEMO_HOURS = { "": ["America/New_York", "0930", "1600"], SIX: ["Europe/Zurich", "0900", "1730"] };
@@ -187,6 +191,69 @@ export default class DemoFeed extends PriceFeed {
       }))
     );
     this.#emitActivity();
+  }
+
+  /** A made-up option chain priced with Black-Scholes, with a volatility smile. */
+  async getOptionChain(symbol, expiry = null) {
+    const price = this.prices.get(symbol) ?? SEED_PRICES[symbol];
+    if (!price) throw new Error("No options found for this symbol in the demo. Try AAPL, NVDA or SIX:NESN.");
+    const now = Date.now();
+    // Weekly Fridays for six weeks, then the third Friday of the next six months.
+    // Christmas and New Year's Day expiries move to the Thursday before, as on the exchanges.
+    const day = (d) => {
+      const x = new Date(d);
+      if ((x.getUTCMonth() === 11 && x.getUTCDate() === 25) || (x.getUTCMonth() === 0 && x.getUTCDate() === 1)) x.setUTCDate(x.getUTCDate() - 1);
+      return `${x.getUTCFullYear()}${String(x.getUTCMonth() + 1).padStart(2, "0")}${String(x.getUTCDate()).padStart(2, "0")}`;
+    };
+    const fridays = [];
+    const d = new Date(now);
+    d.setUTCDate(d.getUTCDate() + ((5 - d.getUTCDay() + 7) % 7 || 7));
+    for (let i = 0; i < 6; i++, d.setUTCDate(d.getUTCDate() + 7)) fridays.push(day(d));
+    for (let m = 1; m <= 6; m++) {
+      const first = new Date(Date.UTC(new Date(now).getUTCFullYear(), new Date(now).getUTCMonth() + m, 1));
+      first.setUTCDate(1 + ((5 - first.getUTCDay() + 7) % 7) + 14);
+      fridays.push(day(first));
+    }
+    const expirations = futureExpirations(fridays, now);
+    const chosen = expirations.includes(expiry) ? expiry : expirations[0];
+    const step = price < 25 ? 0.5 : price < 100 ? 1 : price < 250 ? 2.5 : 5;
+    const all = [];
+    for (let k = Math.floor((price * 0.6) / step) * step; k <= price * 1.4; k += step) all.push(Math.round(k * 100) / 100);
+    const strikes = strikesNear(all, price, 20, 0.2);
+    const { years, days } = timeToExpiry(chosen, now);
+    const baseIv = DEMO_IV[symbol] ?? 0.3;
+    let seed = [...`${symbol}${chosen}`].reduce((s, ch) => (s * 31 + ch.charCodeAt(0)) % 2147483647, 7);
+    const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const contracts = [];
+    for (const strike of strikes) {
+      const m = Math.log(strike / price);
+      const iv = baseIv * (1 + 1.6 * m * m - 0.35 * m) * (1 + 0.15 / Math.sqrt(Math.max(days, 1)));
+      for (const right of ["C", "P"]) {
+        const g = blackScholes({ S: price, K: strike, T: years, sigma: iv, right });
+        const fair = Math.max(g.price, 0.01);
+        const half = Math.max(0.01, fair * 0.02 + 0.02);
+        const activity = Math.exp(-Math.abs(m) * 14) * (right === "C" ? 1 : 0.75) * (days < 10 ? 1.6 : 1);
+        const volume = Math.round(activity * (400 + rand() * 4000));
+        contracts.push({
+          strike, right,
+          bid: Math.max(0.01, Math.round((fair - half) * 100) / 100), ask: Math.round((fair + half) * 100) / 100,
+          last: Math.round(fair * (1 + (rand() - 0.5) * 0.04) * 100) / 100, model: fair,
+          volume, openInterest: Math.round(volume * (2 + rand() * 9) + rand() * 300),
+          iv, delta: g.delta, gamma: g.gamma, vega: g.vega, theta: g.theta,
+        });
+      }
+    }
+    const sum = chainSummary(contracts);
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    return {
+      symbol, currency: currencyOf(symbol), price, multiplier: 100, expirations, expiry: chosen, delayed: false, contracts,
+      totals: { callVolume: Math.round(sum.callVolume * 3.2), putVolume: Math.round(sum.putVolume * 3.2), callOpenInterest: Math.round(sum.callOpenInterest * 4), putOpenInterest: Math.round(sum.putOpenInterest * 4) },
+      impliedVolatility: baseIv, historicalVolatility: baseIv * 0.86, at: now,
+    };
+  }
+
+  get supportsOptions() {
+    return true;
   }
 
   get supportsOrders() {

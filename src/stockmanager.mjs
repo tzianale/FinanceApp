@@ -7,6 +7,7 @@ import { SYMBOL_PATTERN, normalizeSymbol } from "./symbol.mjs";
 import { buildPortfolio, allocation } from "./portfolio.mjs";
 import { recordValue, totalAccountValue, demoAccountLog } from "./accountlog.mjs";
 import ProposalBook from "./trading/proposals.mjs";
+import { chainSummary } from "./options.mjs";
 import { normalizeLimits, isPaperAccount } from "./trading/guard.mjs";
 import { toIbkrContract } from "./symbol.mjs";
 import { describeOrderType, describeOrderStatus } from "./activity.mjs";
@@ -52,6 +53,7 @@ export default class StockManager extends EventEmitter {
     this.accounts = null; // account balances and daily P&L, once the feed sends them
     this.activity = null; // { trades, orders }, once the feed sends them
     this.scanCache = new Map(); // "kind|market" -> { at, rows: Promise }
+    this.chainCache = new Map(); // "symbol|expiry" -> { at, chain: Promise }
     this.knownFills = null; // trade keys seen since connecting; null until the first list
     this.accountLog = this.storage.getValue("accountLog", { currency: null, entries: [] });
     this.proposals = new ProposalBook({
@@ -271,6 +273,7 @@ export default class StockManager extends EventEmitter {
     this.knownFills = null;
     this.historyCache.clear();
     this.scanCache.clear();
+    this.chainCache.clear();
     this.emit("portfolio", this.getPortfolio());
 
     this.feed.on("status", (state) => {
@@ -334,6 +337,31 @@ export default class StockManager extends EventEmitter {
       this.knownFills.add(keys[i]);
       this.emit("fill", trade);
     });
+  }
+
+  /**
+   * A stock's option chain for one expiry (the nearest when none is given),
+   * kept a minute because IBKR limits how many quotes may stream at once.
+   */
+  async getOptionChain(symbol, expiry = null) {
+    const s = String(symbol ?? "").trim().toUpperCase();
+    if (!/^([A-Z]{2,5}:)?[A-Z0-9.]{1,12}$/.test(s)) return { ok: false, error: "Enter a stock symbol." };
+    if (!this.feed?.supportsOptions) return { ok: false, error: "Option chains need Interactive Brokers." };
+    const exp = expiry && /^\d{8}$/.test(expiry) ? expiry : null;
+    const key = `${s}|${exp ?? "next"}`;
+    let entry = this.chainCache.get(key);
+    if (!entry || Date.now() - entry.at > 60_000) {
+      const known = this.stocks.find((x) => x.symbol === s)?.price ?? null;
+      entry = { at: Date.now(), chain: this.feed.getOptionChain(s, exp, known) };
+      this.chainCache.set(key, entry);
+    }
+    try {
+      const chain = await entry.chain;
+      return { ok: true, chain: { ...chain, summary: chainSummary(chain.contracts) } };
+    } catch (error) {
+      this.chainCache.delete(key);
+      return { ok: false, error: error.message };
+    }
   }
 
   /** The account orders go to: the only one, or the only paper account among several. */

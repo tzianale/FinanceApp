@@ -13,7 +13,7 @@ import AppTray from "./src/tray.mjs";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const isMac = process.platform === "darwin";
 const isDemo = process.env.FINANCEAPP_DEMO === "1";
-const PAGES = new Set(["index.html", "portfolio.html", "discover.html", "assistant.html", "settings.html", "about.html"]);
+const PAGES = new Set(["index.html", "portfolio.html", "discover.html", "options.html", "assistant.html", "settings.html", "about.html"]);
 const ASSETS = path.join(__dirname, "assets");
 const RENDERER = path.join(__dirname, "renderer");
 
@@ -208,6 +208,7 @@ function registerIpc() {
   handle("set-alert", (_event, symbol, alert) => manager.setAlert(symbol, alert));
   handle("get-history", (_event, symbol, range) => manager.getHistory(symbol, range));
   handle("search-symbols", (_event, query) => manager.searchSymbols(query));
+  handle("get-option-chain", (_event, symbol, expiry) => manager.getOptionChain(symbol, expiry));
   handle("get-trading", () => manager.getTrading());
   handle("set-trading-limits", (_event, changes) => manager.setTradingLimits(changes));
   // Only the window's Send button reaches this; the assistant has no path to it.

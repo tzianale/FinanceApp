@@ -69,6 +69,15 @@ export default class PriceFeed extends EventEmitter {
     return Promise.reject(new Error("This price source has no market scanner."));
   }
 
+  /** Option chains, see getOptionChain() in the IBKR and demo feeds. */
+  get supportsOptions() {
+    return false;
+  }
+
+  getOptionChain() {
+    return Promise.reject(new Error("This price source has no option chains."));
+  }
+
   /**
    * Whether submitOrder() works. Feeds that take orders emit
    * "order-status" ({ orderId, status, filled, avgPrice }) and

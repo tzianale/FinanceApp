@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:"
+    />
+    <title>Options · Finance App</title>
+    <link href="./output.css" rel="stylesheet" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="brand">
+          <img src="./icon.svg" alt="" class="h-7 w-7 rounded-[3px]" />
+          <span class="max-md:sr-only">Finance App</span>
+        </div>
+        <nav class="flex items-stretch" aria-label="Main">
+          <a href="index.html" class="nav-link">Watchlist</a>
+          <a href="portfolio.html" class="nav-link">Portfolio</a>
+          <a href="discover.html" class="nav-link">Discover</a>
+          <a href="options.html" class="nav-link" aria-current="page">Options</a>
+          <a href="assistant.html" class="nav-link">Assistant</a>
+          <a href="settings.html" class="nav-link">Settings</a>
+          <a href="about.html" class="nav-link">About</a>
+        </nav>
+        <span id="status" class="status self-center" role="status">
+          <span class="lamp lamp-off"></span><span>Connecting</span>
+        </span>
+      </div>
+    </header>
+
+    <main class="mx-auto max-w-6xl px-6 py-8">
+      <div class="mb-5 flex flex-wrap items-baseline justify-between gap-4">
+        <h1 class="page-title">Options</h1>
+        <p id="loaded" class="font-display text-sm font-medium text-granite-600" role="status"></p>
+      </div>
+
+      <form id="pick" class="mb-5 flex flex-wrap items-end gap-3">
+        <div class="flex flex-col gap-1">
+          <label for="symbol" class="text-sm font-semibold text-granite-700">Stock</label>
+          <input id="symbol" list="watchlist" class="field w-44 uppercase tabular-nums" spellcheck="false" autocomplete="off" placeholder="AAPL" />
+          <datalist id="watchlist"></datalist>
+        </div>
+        <div class="flex flex-col gap-1">
+          <label for="expiry" class="text-sm font-semibold text-granite-700">Expiry</label>
+          <select id="expiry" class="field w-56" disabled>
+            <option value="">Nearest</option>
+          </select>
+        </div>
+        <button id="load" type="submit" class="btn">Show chain</button>
+      </form>
+
+      <div id="message" class="panel hidden py-12 text-center">
+        <p id="message-title" class="font-display text-xl font-semibold text-granite-900"></p>
+        <p id="message-text" class="mt-1 text-granite-600"></p>
+      </div>
+
+      <section id="chain-section" class="hidden" aria-labelledby="chain-title">
+        <h2 id="chain-title" class="sr-only">Option chain</h2>
+        <div id="figures" class="mb-4 grid grid-cols-2 gap-px overflow-hidden rounded-plate border border-granite-200 bg-granite-200 sm:grid-cols-3 lg:grid-cols-6"></div>
+        <div id="active" class="mb-5 flex flex-wrap items-center gap-2"></div>
+
+        <div class="board overflow-x-auto" id="chain-wrap" aria-busy="false">
+          <table class="chain w-full text-right tabular-nums">
+            <caption id="chain-caption" class="sr-only"></caption>
+            <thead>
+              <tr class="chain-sides">
+                <th colspan="7" scope="colgroup" class="text-center">Calls</th>
+                <th scope="col" class="strike-col"><span class="sr-only">Strike</span></th>
+                <th colspan="7" scope="colgroup" class="text-center">Puts</th>
+              </tr>
+              <tr class="chain-cols">
+                <th scope="col">Bid</th><th scope="col">Ask</th><th scope="col">Last</th><th scope="col">Volume</th><th scope="col">Open int.</th><th scope="col">IV</th><th scope="col">Delta</th>
+                <th scope="col" class="strike-col">Strike</th>
+                <th scope="col">Bid</th><th scope="col">Ask</th><th scope="col">Last</th><th scope="col">Volume</th><th scope="col">Open int.</th><th scope="col">IV</th><th scope="col">Delta</th>
+              </tr>
+            </thead>
+            <tbody id="chain"></tbody>
+          </table>
+        </div>
+        <p class="mt-3 text-xs text-granite-600">
+          From Interactive Brokers, strikes within 20% of the price. Each contract is for 100 shares.
+          Shaded cells are in the money. IV is implied volatility; delta is roughly the chance of
+          finishing in the money.
+        </p>
+      </section>
+    </main>
+
+    <script src="status.js"></script>
+    <script src="options.js"></script>
+  </body>
+</html>

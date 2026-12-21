@@ -14,5 +14,9 @@ function paintStatus(el, state) {
   const lamp = document.createElement("span");
   lamp.className = `lamp ${s.lamp}`;
   lamp.setAttribute("aria-hidden", "true");
-  el.replaceChildren(lamp, s.label);
+  const label = document.createElement("span");
+  label.className = "max-lg:sr-only";
+  label.textContent = s.label;
+  el.replaceChildren(lamp, label);
+  el.title = s.label;
 }
