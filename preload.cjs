@@ -1,0 +1,10 @@
+const { contextBridge, ipcRenderer } = require("electron");
+
+contextBridge.exposeInMainWorld("api", {
+  getState: () => ipcRenderer.invoke("get-state"),
+  addStock: (symbol) => ipcRenderer.invoke("add-stock", symbol),
+  removeStock: (symbol) => ipcRenderer.invoke("remove-stock", symbol),
+  updateSettings: (changes) => ipcRenderer.invoke("update-settings", changes),
+  onStockUpdate: (callback) => ipcRenderer.on("stock-update", (_event, stocks) => callback(stocks)),
+  onStatus: (callback) => ipcRenderer.on("status", (_event, state) => callback(state)),
+});

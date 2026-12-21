@@ -1,66 +1,68 @@
+const HISTORY_LENGTH = 60;
+
 /**
- * Represents a single stock in the financial market.
+ * One symbol on the watchlist and what the app has seen of its price.
  */
 export default class Stock {
-    /**
-     * Symbol of the stock, usually an abbreviation used on a stock exchange.
-     * @type {string}
-     */
-    symbol;
+  /**
+   * @param {string} symbol
+   * @param {{ price?: number|null, updatedAt?: number|null, currency?: string|null }} saved
+   */
+  constructor(symbol, { price = null, updatedAt = null, currency = null } = {}) {
+    this.symbol = symbol;
+    this.price = price;
+    this.updatedAt = updatedAt;
+    this.currency = currency;
+    this.delayed = false;
+    this.isClose = false; // price is the previous close, not a trade
+    this.error = null;
+    this.sessionStart = null; // first price seen since the app started
+    this.history = [];
+  }
 
-    /**
-     * Currency in which the stock price is denominated.
-     * @type {string}
-     */
-    currency;
+  /**
+   * Records a new price from a feed.
+   * @param {{ price: number, time?: number, currency?: string, delayed?: boolean, isClose?: boolean }} trade
+   */
+  update({ price, time = Date.now(), currency, delayed = false, isClose = false }) {
+    if (this.sessionStart === null || (this.isClose && !isClose)) this.sessionStart = price;
+    this.price = price;
+    this.updatedAt = time;
+    if (currency) this.currency = currency;
+    this.delayed = delayed;
+    this.isClose = isClose;
+    this.error = null;
+    this.history.push(price);
+    if (this.history.length > HISTORY_LENGTH) this.history.shift();
+  }
 
-    /**
-     * Current price of the stock.
-     * @type {number}
-     */
-    price;
+  setError(message) {
+    this.error = message;
+  }
 
-    /**
-     * Constructs a new Stock instance.
-     * @param {string} symbol - The stock symbol.
-     * @param {string} currency - The currency of the stock price.
-     * @param {number} price - The current price of the stock.
-     */
-    constructor(symbol, currency, price) {
-        this.symbol = symbol;
-        this.currency = currency;
-        this.price = price;
-    }
+  /** Percent change since the first price this session, or null. */
+  get sessionChange() {
+    if (this.sessionStart === null || this.price === null) return null;
+    return ((this.price - this.sessionStart) / this.sessionStart) * 100;
+  }
 
-    /**
-     * Retrieves the stock's symbol.
-     * @returns {string} The stock symbol.
-     */
-    getSymbol() {
-        return this.symbol;
-    }
+  /** What is saved to disk. */
+  toStored() {
+    return { symbol: this.symbol, price: this.price, updatedAt: this.updatedAt, currency: this.currency };
+  }
 
-    /**
-     * Retrieves the currency of the stock's price.
-     * @returns {string} The currency of the stock price.
-     */
-    getCurrency() {
-        return this.currency;
-    }
-
-    /**
-     * Retrieves the current price of the stock.
-     * @returns {number} The current stock price.
-     */
-    getPrice() {
-        return this.price;
-    }
-
-    /**
-     * Sets a new price for the stock.
-     * @param {number} price - The new price of the stock.
-     */
-    setPrice(price) {
-        this.price = price;
-    }
+  /** What is sent to the window. */
+  toView() {
+    return {
+      symbol: this.symbol,
+      price: this.price,
+      currency: this.currency,
+      updatedAt: this.updatedAt,
+      delayed: this.delayed,
+      isClose: this.isClose,
+      error: this.error,
+      sessionChange: this.sessionChange,
+      history: [...this.history],
+    };
+  }
 }

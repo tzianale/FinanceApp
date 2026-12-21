@@ -1,0 +1,90 @@
+import EventEmitter from "events";
+
+const MAX_RECONNECT_DELAY_MS = 60000;
+
+/**
+ * Shared behaviour of every price feed.
+ *
+ * Prices are buffered per symbol and flushed on an interval, so a busy ticker
+ * never starves a quiet one and the window is not redrawn on every tick.
+ *
+ * Events:
+ *  - "status" (state)  see STATUS in renderer/renderer.js
+ *  - "trades" ({ symbol, price, time, currency?, delayed? }[])
+ *  - "symbol-error" ({ symbol, message })
+ */
+export default class PriceFeed extends EventEmitter {
+  constructor(symbols = [], { flushInterval = 2000 } = {}) {
+    super();
+    this.symbols = new Set(symbols);
+    this.flushInterval = flushInterval;
+    this.pending = new Map();
+    this.flushTimer = null;
+    this.reconnectTimer = null;
+    this.reconnectDelay = 1000;
+    this.status = null;
+  }
+
+  subscribe(symbol) {
+    if (this.symbols.has(symbol)) return;
+    this.symbols.add(symbol);
+    this.onSubscribe(symbol);
+  }
+
+  unsubscribe(symbol) {
+    if (!this.symbols.delete(symbol)) return;
+    this.pending.delete(symbol);
+    this.onUnsubscribe(symbol);
+  }
+
+  close() {
+    clearTimeout(this.reconnectTimer);
+    this.stopFlushing();
+    this.pending.clear();
+  }
+
+  // Overridden by feeds.
+  connect() {}
+  onSubscribe() {}
+  onUnsubscribe() {}
+
+  /** Records a price; the newest one per symbol wins. */
+  push(trade) {
+    if (!this.symbols.has(trade.symbol)) return;
+    const previous = this.pending.get(trade.symbol);
+    if (!previous || trade.time >= previous.time) this.pending.set(trade.symbol, trade);
+  }
+
+  startFlushing() {
+    this.stopFlushing();
+    this.flushTimer = setInterval(() => this.flush(), this.flushInterval);
+  }
+
+  stopFlushing() {
+    clearInterval(this.flushTimer);
+    this.flushTimer = null;
+  }
+
+  flush() {
+    if (this.pending.size === 0) return;
+    const trades = [...this.pending.values()];
+    this.pending.clear();
+    this.emit("trades", trades);
+  }
+
+  scheduleReconnect() {
+    clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = setTimeout(() => this.connect(), this.reconnectDelay);
+    this.reconnectDelay = Math.min(this.reconnectDelay * 2, MAX_RECONNECT_DELAY_MS);
+  }
+
+  resetBackoff() {
+    this.reconnectDelay = 1000;
+  }
+
+  setStatus(state) {
+    if (this.status === state) return;
+    this.status = state;
+    this.emit("status", state);
+  }
+}

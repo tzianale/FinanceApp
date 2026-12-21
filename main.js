@@ -1,83 +1,97 @@
 import path from "path";
-import { app, BrowserWindow, ipcMain, dialog } from "electron";
-import StockManager from "./src/stockmanager.mjs";
 import { fileURLToPath } from "url";
+import { app, BrowserWindow, ipcMain, shell } from "electron";
+import squirrelStartup from "electron-squirrel-startup";
+import StockManager from "./src/stockmanager.mjs";
 
-const isMac = process.platform === "darwin"; // Check if the platform is Mac
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const isMac = process.platform === "darwin";
+const isDemo = process.env.FINANCEAPP_DEMO === "1";
+const PAGES = new Set(["index.html", "settings.html", "about.html"]);
 
-// Create main window
-function createMainWindow() {
-  const mainWindow = new BrowserWindow({
-    webPreferences: {
-      preload: path.join(__dirname, "preload.js"),
-      contextIsolation: true,
-      enableRemoteModule: false,
-      nodeIntegration: false,
-    },
-    title: "Finance App",
-    width: 1000,
-    height: 600,
-    autoHideMenuBar: true,
-  });
-  
+let manager;
 
-  const stockManager = new StockManager();
-  mainWindow.loadFile(path.join(__dirname, "./renderer/index.html"));
-  mainWindow.setMenu(null);
-
-  ipcMain.on("add-stock", (event, symbol) => {
-    console.log("Stock symbol received:", symbol);
-    stockManager.addStock(symbol);
-  });
-
-  stockManager.on("updated", (stocks) => {
-    mainWindow.webContents.send("stock-update", stocks);
-  });
-
-  stockManager.on("dataLoaded", (stocks) => {
-    mainWindow.webContents.send("stock-update", stocks);
-  });
-
-  ipcMain.on("remove-stock", (event, symbol) => {
-    stockManager.removeStock(symbol);
-  });
-
-  ipcMain.on("request-stock-data", (event) => {
-    const stocks = stockManager.getStocks();
-    event.sender.send("stock-update", stocks); // Send stock data to renderer
-  });
-
-    ipcMain.on("set-api-key", (event, key) => {
-        console.log("API Key received:", key);
-    stockManager.setAPIKey(key);
-    });
-
-  stockManager.on("APIKey-Error", () => {
-    const { response } = dialog.showMessageBox(mainWindow, {
-      type: "warning",
-      title: "API Key Issue",
-      message: "There seems to be a problem with your API key.",
-      detail: "Please check your API key in the settings and try again.",
-    });
-  });
+function broadcast(channel, payload) {
+  for (const win of BrowserWindow.getAllWindows()) {
+    win.webContents.send(channel, payload);
+  }
 }
 
-// When app is ready, create a new window
-app.whenReady().then(() => {
-  createMainWindow();
+function createMainWindow() {
+  const win = new BrowserWindow({
+    title: "Finance App",
+    width: 1100,
+    height: 720,
+    minWidth: 720,
+    minHeight: 480,
+    backgroundColor: "#eef4fb",
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: path.join(__dirname, "preload.cjs"),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+  win.setMenu(null);
 
-  // When app is activated, create a new window if there are no windows open
-  app.on("activate", () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
-      createMainWindow();
+  // Keep the window on the app's own pages; open web links in the browser.
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (url.startsWith("https://")) shell.openExternal(url);
+    return { action: "deny" };
+  });
+  win.webContents.on("will-navigate", (event, url) => {
+    const target = new URL(url);
+    const page = path.basename(target.pathname);
+    if (target.protocol !== "file:" || !PAGES.has(page)) {
+      event.preventDefault();
+      if (target.protocol === "https:") shell.openExternal(url);
     }
   });
-});
 
-// Quit when all windows are closed
-app.on("window-all-closed", () => {
-  if (!isMac) {
-    app.quit();
-  }
-});
+  win.loadFile(path.join(__dirname, "renderer", "index.html"));
+  return win;
+}
+
+function registerIpc() {
+  ipcMain.handle("get-state", () => ({
+    stocks: manager.getStocks(),
+    status: manager.status,
+    settings: manager.getSettings(),
+  }));
+  ipcMain.handle("add-stock", (_event, symbol) => manager.addStock(symbol));
+  ipcMain.handle("remove-stock", (_event, symbol) => manager.removeStock(symbol));
+  ipcMain.handle("update-settings", (_event, changes) => manager.updateSettings(changes));
+}
+
+// The Windows installer launches the app while creating shortcuts.
+if (squirrelStartup || !app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on("second-instance", () => {
+    const [win] = BrowserWindow.getAllWindows();
+    if (win) {
+      if (win.isMinimized()) win.restore();
+      win.focus();
+    }
+  });
+
+  app.whenReady().then(() => {
+    manager = new StockManager({ demo: isDemo });
+    manager.on("updated", (stocks) => broadcast("stock-update", stocks));
+    manager.on("status", (state) => broadcast("status", state));
+    registerIpc();
+    manager.start();
+    createMainWindow();
+
+    app.on("activate", () => {
+      if (BrowserWindow.getAllWindows().length === 0) createMainWindow();
+    });
+  });
+
+  app.on("before-quit", () => manager?.stop());
+
+  app.on("window-all-closed", () => {
+    if (!isMac) app.quit();
+  });
+}

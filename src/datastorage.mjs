@@ -1,117 +1,86 @@
-import Stock from "./stock.mjs";
 import Store from "electron-store";
+import { safeStorage } from "electron";
+import Stock from "./stock.mjs";
+
+// TWS paper trading port; IB Gateway uses 4002 (paper) and 4001 (live), TWS live 7496.
+export const DEFAULT_IBKR = { host: "127.0.0.1", port: 7497, clientId: 17 };
 
 /**
- * Class to handle data storage and retrieval of stock information.
- * Utilizes electron-store for local storage to persist stock data.
+ * Persists the watchlist, the price feed settings and the Finnhub API key.
+ * The key is encrypted with the OS keychain when one is available.
  */
 export default class DataStorage {
   /**
-   * Creates an instance of DataStorage.
+   * @param {string} name  Store file name; the demo uses its own file.
    */
-  constructor() {
-    this.stocks = [];
-    this.stockdatastorage = new Store();
-    this.loadData();
+  constructor(name = "config") {
+    this.store = new Store({ name });
+    this.#migrateLegacyData();
   }
 
-  /**
-   * Saves the current state of stocks to local storage.
-   * Filters out stocks with undefined or 'loading' prices before merging and storing.
-   */
-  saveData() {
-    const storedStocks = this.stockdatastorage.get("stocks") || [];
-    const filteredStoredStocks = storedStocks.filter(
-      (stock) => stock.price && stock.price !== "loading"
-    );
+  /** @returns {Stock[]} */
+  loadWatchlist() {
+    const saved = this.store.get("watchlist", []);
+    return saved
+      .filter((s) => s && typeof s.symbol === "string")
+      .map((s) => new Stock(s.symbol, { price: s.price ?? null, updatedAt: s.updatedAt ?? null, currency: s.currency ?? null }));
+  }
 
-    const mergedStocks = [...this.stocks];
-    filteredStoredStocks.forEach((storedStock) => {
-      if (!mergedStocks.some((stock) => stock.symbol === storedStock.symbol)) {
-        mergedStocks.push(storedStock);
+  /** @param {Stock[]} stocks */
+  saveWatchlist(stocks) {
+    this.store.set("watchlist", stocks.map((s) => s.toStored()));
+  }
+
+  /** @returns {{ provider: "ibkr" | "finnhub", ibkr: { host: string, port: number, clientId: number } }} */
+  getSettings() {
+    const saved = this.store.get("settings", {});
+    return {
+      provider: saved.provider === "finnhub" ? "finnhub" : "ibkr",
+      ibkr: { ...DEFAULT_IBKR, ...saved.ibkr },
+    };
+  }
+
+  setSettings(settings) {
+    this.store.set("settings", settings);
+  }
+
+  getAPIKey() {
+    const encrypted = this.store.get("apiKeyEncrypted");
+    if (encrypted && safeStorage.isEncryptionAvailable()) {
+      try {
+        return safeStorage.decryptString(Buffer.from(encrypted, "base64"));
+      } catch {
+        return "";
       }
-    });
-
-    this.stockdatastorage.set(
-      "stocks",
-      mergedStocks.map((stock) => ({
-        symbol: stock.symbol,
-        currency: stock.currency,
-        price: stock.price,
-      }))
-    );
+    }
+    return this.store.get("apiKey", "");
   }
 
-  /**
-   * Loads stocks from local storage.
-   * If symbolsArray is provided, only stocks matching the symbols in the array are loaded.
-   * @param {string[]} symbolsArray - Optional array of stock symbols to load from storage.
-   */
-  loadData(symbolsArray = []) {
-    const storedStocks = this.stockdatastorage.get("stocks") || [];
-    this.stocks = storedStocks
-      .filter((stock) => symbolsArray.includes(stock.symbol))
-      .map((stock) => new Stock(stock.symbol, stock.currency, stock.price));
-  }
-
-  /**
-   * Creates a new stock and adds it to local storage, avoiding duplicates.
-   * @param {string} symbol - The symbol of the new stock.
-   * @param {number} price - The price of the new stock.
-   * @param {string} currency - The currency of the new stock.
-   */
-  createNewStock(symbol, price, currency) {
-    if (!this.getStock(symbol)) {
-      const stock = new Stock(symbol, currency, price);
-      this.stocks.push(stock);
-      this.saveData();
+  setAPIKey(key) {
+    if (safeStorage.isEncryptionAvailable()) {
+      this.store.set("apiKeyEncrypted", safeStorage.encryptString(key).toString("base64"));
+      this.store.delete("apiKey");
+    } else {
+      this.store.set("apiKey", key);
     }
   }
 
-  /**
-   * Removes a stock from the current list by its symbol.
-   * @param {string} symbol - The symbol of the stock to be removed.
-   */
-  removeStock(symbol) {
-    this.stocks = this.stocks.filter((stock) => stock.symbol !== symbol);
-  }
-
-  /**
-   * Retrieves a stock from the current list by its symbol.
-   * @param {string} symbol - The symbol of the stock to find.
-   * @returns {Stock|null} The found stock or null if not found.
-   */
-  getStock(symbol) {
-    return this.stocks.find((stock) => stock.symbol === symbol);
-  }
-
-  /**
-   * Returns the current list of stocks.
-   * @returns {Stock[]} An array of stock objects.
-   */
-  getStocks() {
-    return this.stocks;
-  }
-
-  /**
-   * Retrieves an array of stock symbols from the current stock list.
-   * @returns {string[]} An array of stock symbols.
-   */
-  getStockSymbols() {
-    return this.stocks.map((stock) => stock.symbol);
-  }
-
-  /**
-   * Updates the price and currency of an existing stock.
-   * @param {string} symbol - The symbol of the stock to update.
-   * @param {number} newPrice - The new price of the stock.
-   * @param {string} newCurrency - The new currency of the stock.
-   */
-  updateStock(symbol, newPrice, newCurrency) {
-    const stock = this.getStock(symbol);
-    if (stock) {
-      stock.price = newPrice;
-      stock.currency = newCurrency;
+  /** Moves data saved by version 1.0 into the current layout. */
+  #migrateLegacyData() {
+    const symbols = this.store.get("usedsymbols");
+    if (Array.isArray(symbols) && !this.store.has("watchlist")) {
+      const oldStocks = this.store.get("stocks", []);
+      const watchlist = symbols.map((symbol) => {
+        const old = oldStocks.find((s) => s.symbol === symbol);
+        const price = old ? parseFloat(old.price) : NaN;
+        return { symbol, price: Number.isFinite(price) ? price : null, updatedAt: null, currency: "USD" };
+      });
+      this.store.set("watchlist", watchlist);
     }
+    const oldKey = this.store.get("apikey");
+    if (typeof oldKey === "string" && oldKey) this.setAPIKey(oldKey);
+    this.store.delete("usedsymbols");
+    this.store.delete("stocks");
+    this.store.delete("apikey");
   }
 }

@@ -3,63 +3,55 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta http-equiv="Content-Security-Policy" content="script-src 'self'" />
-    <title>About - Finance App</title>
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:"
+    />
+    <title>About · Finance App</title>
     <link href="./output.css" rel="stylesheet" />
   </head>
-  <body
-    class="bg-gradient-to-r from-blue-200 to-blue-50 font-sans leading-normal overflow-auto"
-  >
-    <!-- Navigation -->
-    <nav class="backdrop-blur-xl bg-white/40 p-4">
-      <div class="container mx-auto">
-        <div class="flex items-center justify-between">
-          <div class="text-[#2660A4] font-bold text-lg">Finance App</div>
-          <div>
-            <a
-              href="index.html"
-              class="group relative inline-block text-gray-800 font-semibold px-3 py-2 rounded-2xl transition duration-300 before:absolute before:left-1/2 before:right-1/2 before:bottom-0 before:h-0.5 before:bg-[#2660A4] before:transition-all before:duration-300 hover:before:left-0 hover:before:right-0"
-              >Home</a
-            >
-            <a
-              href="#"
-              class="relative inline-block text-gray-800 font-semibold px-3 py-1.5 border-b-2 border-[#2660A4]"
-              >About</a
-            >
-            <a
-              href="settings.html"
-              class="group relative inline-block text-gray-800 font-semibold px-3 py-2 rounded-2xl transition duration-300 before:absolute before:left-1/2 before:right-1/2 before:bottom-0 before:h-0.5 before:bg-[#2660A4] before:transition-all before:duration-300 hover:before:left-0 hover:before:right-0"
-              >Settings</a
-            >
-          </div>
+  <body>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="brand">
+          <img src="./icon.svg" alt="" class="h-7 w-7" />
+          Finance App
         </div>
+        <nav class="flex items-center gap-1">
+          <a href="index.html" class="nav-link">Watchlist</a>
+          <a href="settings.html" class="nav-link">Settings</a>
+          <a href="about.html" class="nav-link" aria-current="page">About</a>
+        </nav>
+        <span class="w-24" aria-hidden="true"></span>
       </div>
-    </nav>
+    </header>
 
-    <!-- About Content -->
-    <div class="px-4 py-5 my-5 text-center">
-      <h2 class="text-[#2660A4] font-bold text-3xl mb-4">
-        About Finance App
-      </h2>
-      <p class="text-gray-700 font-medium mx-20 mb-5">
-        This app is a simple way to track stock prices in real-time. Using
-        a free Finnhub API, it lets you see the latest on stock prices and market trends.
-      </p>
-      <p class="text-gray-700 font-medium mx-20 mb-5">
-        Stock price Stuck on 'loading'? It might be because the market's closed
-        or the stock symbol isn't right or supported by the free API. Double-check to make sure it's correct
-        and supported!
-      </p>
-      <p class="text-gray-700 font-medium mb-14 mx-20">
-        If you're curious about the tech stack used for this app or interested in checking out other projects, head over to www.tzialexis.ch.
-      </p>
-
-      <p class="text-gray-700 font-medium mx-20 ">
-        This application is for fun and educational purposes, not intended for
-        professional trading. Always do your own research and consult a financial advisor before making any investment decisions.
-      </p>
-    </div>
-
-    <script src="renderer.js"></script>
+    <main class="mx-auto max-w-2xl px-6 py-10">
+      <h1 class="mb-6 text-2xl font-bold text-slate-900">About Finance App</h1>
+      <div class="panel flex flex-col gap-4 leading-relaxed text-slate-700">
+        <p>
+          Finance App is a small desktop watchlist. Add the stocks you care about and their prices
+          update live from Interactive Brokers (through TWS or IB Gateway) or from Finnhub.
+        </p>
+        <h2 class="pt-2 font-semibold text-slate-900">Adding stocks</h2>
+        <p>
+          Type a US ticker like <span class="font-mono">AAPL</span>. For other markets put the market
+          first: <span class="font-mono">SIX:NESN</span>, <span class="font-mono">LSE:VOD</span>,
+          <span class="font-mono">XETRA:SAP</span> or <span class="font-mono">TSE:7203</span>.
+          With Finnhub, crypto pairs like <span class="font-mono">BINANCE:BTCUSDT</span> work too.
+        </p>
+        <h2 class="pt-2 font-semibold text-slate-900">A price says “Waiting for a trade”?</h2>
+        <p>
+          Prices only move while trades happen, so outside market hours a new stock waits until the
+          next session. With IBKR you see the previous close in the meantime.
+        </p>
+        <p>
+          More projects: <a href="https://tzialexis.ch" class="font-semibold text-brand underline">tzialexis.ch</a>
+        </p>
+        <p class="border-t border-slate-200 pt-4 text-sm text-slate-600">
+          For fun and learning, not for trading decisions. Do your own research.
+        </p>
+      </div>
+    </main>
   </body>
 </html>
