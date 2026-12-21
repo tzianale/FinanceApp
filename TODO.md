@@ -1,5 +1,16 @@
 # TODO
 
+## All-Rust app (branch `tauri`)
+
+Goal: Firn AI ships as a single Rust app on Tauri 2: no Electron, no Node, no sidecar. Every `window.api` call is handled by Rust; the must-keep features work in demo mode and on TWS paper; the Node tests become cargo tests. The pages stay HTML/JS.
+
+1. [ ] **Tauri shell** with the Node backend as a temporary sidecar ([design](docs/superpowers/specs/2026-12-21-tauri-shell-design.md))
+2. [ ] **Storage and simple parts in Rust:** settings and watchlist, CSV export, symbol formatting, demo feed
+3. [ ] **Trading in Rust:** paper-only order guard and order proposals (port their tests first)
+4. [ ] **IBKR feed in Rust:** `src/feeds/ibkr.mjs` on the ibapi crate or an own TWS client
+5. [ ] **Claude in Rust:** assistant, Options Scout, DayTrader brains (streaming tool-use loop)
+6. [ ] **Delete the sidecar** and Node from the build; Tauri replaces Electron on main
+
 ## AI roadmap (in order)
 
 1. **Backtester and scoreboard:** replay past IBKR bars through any DayTrader brain (Claude, trend rules, my model); compare P&L, win rate, drawdown and API cost.
