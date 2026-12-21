@@ -25,6 +25,7 @@ Get the latest version from [Releases](https://github.com/tzianale/FinanceApp/re
 - **Order tickets (paper only):** Claude drafts a limit order, the app checks it against your limits, and only your click sends it
 - **Options:** a stock's option chain by expiry, with bid/ask, volume, open interest, implied volatility and delta, plus total call and put volume
 - **Options Scout:** say up, down or sideways, a time frame and what you'll risk; the app prices calls, puts, spreads, cash-secured puts and covered calls, Claude ranks them, and a pick becomes an order ticket
+- **DayTrader (paper only):** pick up to five stocks and limits; Claude, trend rules or your own model decides every few minutes, and orders within the limits go out on their own. It never shorts, closes everything before the market closes and stops at a daily loss
 - **Discover:** top gainers, losers and most active stocks in the US, Zurich, London, Frankfurt and Tokyo, from IBKR's market scanner
 - **Alerts** for a price, a day move of X% or a new 52-week high or low
 - **Notifications** when an order fills, and a summary after the markets close
@@ -41,6 +42,8 @@ Get the latest version from [Releases](https://github.com/tzianale/FinanceApp/re
 ![Options](docs/options.png)
 
 ![Options Scout](docs/scout.png)
+
+![DayTrader](docs/daytrader.png)
 
 ![Assistant](docs/assistant.png)
 

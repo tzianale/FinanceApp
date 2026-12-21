@@ -2,6 +2,8 @@ import path from "path";
 import { fileURLToPath } from "url";
 import { app, BrowserWindow, dialog, ipcMain, Notification, safeStorage, session, shell } from "electron";
 import AssistantHost from "./src/assistanthost.mjs";
+import DayTrader from "./src/daytrader/session.mjs";
+import { rulesBrain, httpBrain } from "./src/daytrader/brains.mjs";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { exportCsv } from "./src/csv.mjs";
@@ -13,7 +15,7 @@ import AppTray from "./src/tray.mjs";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const isMac = process.platform === "darwin";
 const isDemo = process.env.FINANCEAPP_DEMO === "1";
-const PAGES = new Set(["index.html", "portfolio.html", "discover.html", "options.html", "assistant.html", "settings.html", "about.html"]);
+const PAGES = new Set(["index.html", "portfolio.html", "discover.html", "options.html", "assistant.html", "daytrader.html", "settings.html", "about.html"]);
 const ASSETS = path.join(__dirname, "assets");
 const RENDERER = path.join(__dirname, "renderer");
 
@@ -52,6 +54,7 @@ function wasStartedAtLogin() {
 
 let manager;
 let assistant;
+let daytrader;
 let tray = null;
 let mainWindow = null;
 let quitting = false;
@@ -216,6 +219,10 @@ function registerIpc() {
   handle("decline-proposal", (_event, id) => manager.declineProposal(id));
   handle("cancel-proposal", (_event, id) => manager.cancelProposal(id));
   handle("assistant-state", () => assistant.state());
+  handle("daytrader-state", () => daytrader.state());
+  handle("daytrader-start", (_event, mandate) => daytrader.start(mandate && typeof mandate === "object" ? mandate : {}));
+  handle("daytrader-stop", (_event, flatten) => daytrader.stop("Stopped by you.", { flatten: flatten !== false }));
+  handle("daytrader-decide-now", () => daytrader.runCycle().then(() => ({ ok: true })));
   handle("scout-options", (_event, request) => assistant.scout(request && typeof request === "object" ? request : {}));
   handle("scout-propose", (_event, id) => assistant.proposeScoutPick(String(id)));
   handle("assistant-ask", (_event, question) => assistant.ask(question));
@@ -254,7 +261,9 @@ if (squirrelStartup || !app.requestSingleInstanceLock()) {
       broadcast("trading-update", state);
       const p = state.change?.proposal;
       // A new ticket while the window is hidden: say so, and open it on click.
-      if (state.change?.what === "proposed" && p && !BrowserWindow.getFocusedWindow()) {
+      // The DayTrader sends its own orders within its mandate; no ticket waits for you.
+      const auto = p?.source?.name?.startsWith("DayTrader");
+      if (state.change?.what === "proposed" && p && !auto && !BrowserWindow.getFocusedWindow()) {
         notify({ title: `Order ticket to review: ${p.side === "sell" ? "Sell" : "Buy"} ${p.quantity} ${p.symbol}`, body: `Proposed by ${p.source.name}. Nothing is sent until you confirm.` });
       }
     });
@@ -266,6 +275,22 @@ if (squirrelStartup || !app.requestSingleInstanceLock()) {
       manager,
       safeStorage,
       send: (event) => broadcast("assistant-event", event),
+    });
+    daytrader = new DayTrader({
+      manager,
+      storage: manager.storage,
+      marketHours: !manager.demo,
+      brainFor: (mandate) => {
+        if (mandate.brain === "rules") return rulesBrain;
+        if (mandate.brain === "http") return httpBrain(mandate.url);
+        return assistant.claudeBrain();
+      },
+    });
+    daytrader.on("change", (state) => broadcast("daytrader-update", state));
+    daytrader.on("stopped", ({ reason, review }) => {
+      if (BrowserWindow.getFocusedWindow()) return;
+      const pnl = `${review.pnlBase >= 0 ? "+" : ""}${review.pnlBase.toFixed(2)} ${review.baseCurrency ?? ""}`;
+      notify({ title: `DayTrader stopped · ${pnl}`, body: reason });
     });
     registerIpc();
     manager.start();

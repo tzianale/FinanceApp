@@ -11,6 +11,17 @@ contextBridge.exposeInMainWorld("api", {
   exportCsv: (kind) => ipcRenderer.invoke("export-csv", kind),
   getOptionChain: (symbol, expiry) => ipcRenderer.invoke("get-option-chain", symbol, expiry),
   scoutOptions: (request) => ipcRenderer.invoke("scout-options", request),
+  daytrader: {
+    get: () => ipcRenderer.invoke("daytrader-state"),
+    start: (mandate) => ipcRenderer.invoke("daytrader-start", mandate),
+    stop: (flatten) => ipcRenderer.invoke("daytrader-stop", flatten),
+    decideNow: () => ipcRenderer.invoke("daytrader-decide-now"),
+    onUpdate: (callback) => {
+      const listener = (_event, state) => callback(state);
+      ipcRenderer.on("daytrader-update", listener);
+      return () => ipcRenderer.removeListener("daytrader-update", listener);
+    },
+  },
   proposeScoutPick: (id) => ipcRenderer.invoke("scout-propose", id),
   trading: {
     get: () => ipcRenderer.invoke("get-trading"),

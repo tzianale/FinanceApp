@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:"
+    />
+    <title>DayTrader · Finance App</title>
+    <link href="./output.css" rel="stylesheet" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="brand">
+          <img src="./icon.svg" alt="" class="h-7 w-7 rounded-[3px]" />
+          <span class="max-md:sr-only">Finance App</span>
+        </div>
+        <nav class="flex items-stretch" aria-label="Main">
+          <a href="index.html" class="nav-link">Watchlist</a>
+          <a href="portfolio.html" class="nav-link">Portfolio</a>
+          <a href="discover.html" class="nav-link">Discover</a>
+          <a href="options.html" class="nav-link">Options</a>
+          <a href="assistant.html" class="nav-link" aria-current="page">Assistant</a>
+          <a href="settings.html" class="nav-link">Settings</a>
+          <a href="about.html" class="nav-link">About</a>
+        </nav>
+        <span id="status" class="status self-center" role="status">
+          <span class="lamp lamp-off"></span><span>Connecting</span>
+        </span>
+      </div>
+    </header>
+
+    <main class="mx-auto max-w-6xl px-6 py-8">
+      <div class="mb-6 flex flex-wrap items-baseline justify-between gap-4">
+        <div class="flex items-baseline gap-3">
+          <h1 class="page-title">Assistant</h1>
+          <nav class="segmented self-center" aria-label="Assistant">
+            <a href="assistant.html">Chat</a>
+            <a href="daytrader.html" aria-current="page">DayTrader</a>
+          </nav>
+        </div>
+        <p id="dt-state" class="flex items-center gap-2 font-display text-sm font-semibold uppercase tracking-[0.06em] text-granite-700" role="status"></p>
+      </div>
+
+      <section id="dt-setup" class="panel mb-8 hidden" aria-labelledby="dt-setup-title">
+        <h2 id="dt-setup-title" class="font-display text-xl font-semibold text-granite-900">Let a model trade your stocks today</h2>
+        <p class="mt-1 max-w-prose text-granite-700">
+          On a schedule it looks at each stock and decides buy, sell or hold. Orders within the limits
+          below go to your paper account without asking you. It never shorts, closes everything before
+          the market closes, and stops at the loss limit.
+        </p>
+        <form id="dt-form" class="mt-5 flex flex-col gap-5">
+          <fieldset>
+            <legend class="mb-2 text-sm font-semibold text-granite-700">Stocks (up to five)</legend>
+            <div id="dt-symbols" class="flex flex-wrap gap-2"></div>
+          </fieldset>
+          <div class="flex flex-wrap gap-x-6 gap-y-4">
+            <fieldset>
+              <legend class="mb-1 text-sm font-semibold text-granite-700">Decided by</legend>
+              <div id="dt-brain" class="segmented" role="group">
+                <button type="button" data-brain="claude" aria-pressed="true">Claude</button>
+                <button type="button" data-brain="rules" aria-pressed="false">Trend rules</button>
+                <button type="button" data-brain="http" aria-pressed="false">My model</button>
+              </div>
+            </fieldset>
+            <fieldset>
+              <legend class="mb-1 text-sm font-semibold text-granite-700">Decide every</legend>
+              <div id="dt-interval" class="segmented" role="group">
+                <button type="button" data-interval="1" aria-pressed="false">1 min</button>
+                <button type="button" data-interval="5" aria-pressed="false">5 min</button>
+                <button type="button" data-interval="15" aria-pressed="true">15 min</button>
+                <button type="button" data-interval="30" aria-pressed="false">30 min</button>
+              </div>
+            </fieldset>
+          </div>
+          <div id="dt-url-row" class="hidden max-w-md flex-col gap-1">
+            <label for="dt-url" class="text-sm font-semibold text-granite-700">Your model's address</label>
+            <input id="dt-url" class="field" placeholder="http://127.0.0.1:8000/decide" spellcheck="false" />
+            <p class="text-xs text-granite-600">It gets each snapshot as JSON and answers with a decision. See docs/bots.md.</p>
+          </div>
+          <div class="grid max-w-3xl grid-cols-2 gap-4 sm:grid-cols-4">
+            <div class="flex flex-col gap-1">
+              <label for="dt-position" class="text-sm font-semibold text-granite-700">Max per stock</label>
+              <input id="dt-position" type="number" min="50" step="50" class="field tabular-nums" />
+            </div>
+            <div class="flex flex-col gap-1">
+              <label for="dt-trades" class="text-sm font-semibold text-granite-700">Max orders a day</label>
+              <input id="dt-trades" type="number" min="1" max="100" class="field tabular-nums" />
+            </div>
+            <div class="flex flex-col gap-1">
+              <label for="dt-loss" class="text-sm font-semibold text-granite-700">Stop at a loss of (<span class="dt-base">CHF</span>)</label>
+              <input id="dt-loss" type="number" min="10" step="10" class="field tabular-nums" />
+            </div>
+            <div class="flex flex-col gap-1">
+              <label for="dt-flatten" class="text-sm font-semibold text-granite-700">Close min before close</label>
+              <input id="dt-flatten" type="number" min="2" max="120" class="field tabular-nums" />
+            </div>
+          </div>
+          <p id="dt-cost" class="text-sm text-granite-600"></p>
+          <div class="flex flex-wrap items-center gap-4">
+            <button id="dt-start" type="submit" class="btn">Start trading</button>
+            <p id="dt-error" class="text-sm font-semibold text-red-700" role="alert"></p>
+          </div>
+        </form>
+      </section>
+
+      <section id="dt-run" class="hidden" aria-labelledby="dt-run-title">
+        <h2 id="dt-run-title" class="sr-only">Running</h2>
+        <div class="mb-4 flex flex-wrap items-center gap-3">
+          <button id="dt-stop" type="button" class="btn-danger">Stop and close positions</button>
+          <button id="dt-stop-keep" type="button" class="btn-quiet">Stop, keep positions</button>
+          <button id="dt-now" type="button" class="btn-quiet">Decide now</button>
+        </div>
+        <div id="dt-figures" class="mb-4 grid grid-cols-2 gap-px overflow-hidden rounded-plate border border-granite-200 bg-granite-200 sm:grid-cols-4"></div>
+        <div class="board mb-6 overflow-x-auto">
+          <table class="w-full text-right tabular-nums">
+            <caption class="sr-only">Stocks the DayTrader trades</caption>
+            <thead class="border-b border-granite-200 bg-granite-50 font-display text-xs font-semibold uppercase tracking-[0.08em] text-granite-600">
+              <tr>
+                <th scope="col" class="px-4 py-2.5 text-left">Stock</th>
+                <th scope="col" class="px-4 py-2.5">Price</th>
+                <th scope="col" class="px-4 py-2.5">Shares</th>
+                <th scope="col" class="px-4 py-2.5">Avg cost</th>
+                <th scope="col" class="px-4 py-2.5">P&amp;L</th>
+                <th scope="col" class="px-4 py-2.5 text-left">Last decision</th>
+              </tr>
+            </thead>
+            <tbody id="dt-stocks" class="divide-y divide-granite-200"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="dt-review" class="panel mb-6 hidden" aria-labelledby="dt-review-title">
+        <h2 id="dt-review-title" class="font-display text-xl font-semibold text-granite-900">Last run</h2>
+        <p id="dt-review-text" class="mt-1 text-granite-700"></p>
+      </section>
+
+      <section aria-labelledby="dt-log-title" class="mt-2">
+        <h2 id="dt-log-title" class="mb-3 font-display text-xl font-semibold text-granite-900">Decisions</h2>
+        <p id="dt-log-empty" class="text-granite-600">Nothing yet. Every decision, order and fill shows up here with its reason.</p>
+        <div class="board overflow-x-auto">
+          <table class="dt-log w-full">
+            <thead>
+              <tr><th scope="col">Time</th><th scope="col">Stock</th><th scope="col">Decision</th><th scope="col">Outcome</th><th scope="col">Why</th></tr>
+            </thead>
+            <tbody id="dt-log"></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+
+    <script src="status.js"></script>
+    <script src="daytrader.js"></script>
+  </body>
+</html>

@@ -462,6 +462,19 @@ export default class StockManager extends EventEmitter {
     };
   }
 
+  /** The trading account's base currency, or null before IBKR reports it. */
+  baseCurrency() {
+    return this.#tradingAccount()?.currency ?? null;
+  }
+
+  /** An amount in the account's base currency; unchanged when no rate is known. */
+  toBase(value, currency) {
+    const account = this.#tradingAccount();
+    if (!account?.currency || !currency || account.currency === currency) return value;
+    const rate = account.rates?.[currency];
+    return rate > 0 ? value * rate : value;
+  }
+
   getTradingLimits() {
     return normalizeLimits(this.storage.getValue("tradingLimits", {}));
   }

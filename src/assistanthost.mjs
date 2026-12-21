@@ -6,6 +6,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { Assistant, MODELS, DEFAULT_MODEL, describeError } from "./assistant.mjs";
 import { rankCandidates } from "./scoutai.mjs";
+import { claudeBrain } from "./daytrader/claudebrain.mjs";
 
 export default class AssistantHost {
   /**
@@ -96,6 +97,13 @@ export default class AssistantHost {
     } catch (error) {
       return { ...result, ranking: null, rankError: describeError(error) };
     }
+  }
+
+  /** Claude as the DayTrader's decision maker, with the key and model chosen here. */
+  claudeBrain() {
+    const apiKey = this.#key();
+    if (!apiKey) throw new Error("Add a Claude API key on the Assistant page first.");
+    return claudeBrain(new Anthropic({ apiKey }), this.model);
   }
 
   /** Turns a scouted candidate into an order ticket for the user to check and send. */

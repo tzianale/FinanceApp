@@ -50,6 +50,22 @@ export function closeTime(key, now, hours = null) {
   return zonedToUtc(today.y, today.m, today.d, h, mi, 0, zone);
 }
 
+// Regular opening time per market, in the exchange's time zone.
+export const OPENS = {
+  US: [9, 30], SIX: [9, 0], LSE: [8, 0], XETRA: [9, 0], AMS: [9, 0], PAR: [9, 0],
+  MIL: [9, 0], TSE: [9, 0], HKEX: [9, 30], ASX: [10, 0], TSX: [9, 30],
+};
+
+/** When a market opens on the exchange's current day, or null on weekends. */
+export function openTime(key, now) {
+  const spec = CLOSES[key];
+  const open = OPENS[key];
+  if (!spec || !open) return null;
+  const today = partsIn(spec[0], now);
+  if (today.weekday === "Sat" || today.weekday === "Sun") return null;
+  return zonedToUtc(today.y, today.m, today.d, open[0], open[1], 0, spec[0]);
+}
+
 /**
  * True once every followed market that trades today has closed (plus a few
  * minutes for closing prices), on a day the summary hasn't been sent yet.
