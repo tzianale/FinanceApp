@@ -1,5 +1,4 @@
 import Store from "electron-store";
-import { safeStorage } from "electron";
 import Stock from "./stock.mjs";
 
 // TWS paper trading port; IB Gateway uses 4002 (paper) and 4001 (live), TWS live 7496.
@@ -10,8 +9,7 @@ export const DEFAULT_IBKR = { host: "127.0.0.1", port: 7497, clientId: 17 };
 export const DEFAULT_APP_PREFS = { closeToTray: true, openAtLogin: false, trayHintShown: false };
 
 /**
- * Persists the watchlist, the price feed settings and the Finnhub API key.
- * The key is encrypted with the OS keychain when one is available.
+ * Persists the watchlist, the IBKR connection settings and app preferences.
  */
 export default class DataStorage {
   /**
@@ -43,13 +41,10 @@ export default class DataStorage {
     this.store.set("watchlist", stocks.map((s) => s.toStored()));
   }
 
-  /** @returns {{ provider: "ibkr" | "finnhub", ibkr: { host: string, port: number, clientId: number } }} */
+  /** @returns {{ ibkr: { host: string, port: number, clientId: number } }} */
   getSettings() {
     const saved = this.store.get("settings", {});
-    return {
-      provider: saved.provider === "finnhub" ? "finnhub" : "ibkr",
-      ibkr: { ...DEFAULT_IBKR, ...saved.ibkr },
-    };
+    return { ibkr: { ...DEFAULT_IBKR, ...saved.ibkr } };
   }
 
   setSettings(settings) {
@@ -70,27 +65,6 @@ export default class DataStorage {
     return next;
   }
 
-  getAPIKey() {
-    const encrypted = this.store.get("apiKeyEncrypted");
-    if (encrypted && safeStorage.isEncryptionAvailable()) {
-      try {
-        return safeStorage.decryptString(Buffer.from(encrypted, "base64"));
-      } catch {
-        return "";
-      }
-    }
-    return this.store.get("apiKey", "");
-  }
-
-  setAPIKey(key) {
-    if (safeStorage.isEncryptionAvailable()) {
-      this.store.set("apiKeyEncrypted", safeStorage.encryptString(key).toString("base64"));
-      this.store.delete("apiKey");
-    } else {
-      this.store.set("apiKey", key);
-    }
-  }
-
   /** Moves data saved by version 1.0 into the current layout. */
   #migrateLegacyData() {
     const symbols = this.store.get("usedsymbols");
@@ -103,10 +77,14 @@ export default class DataStorage {
       });
       this.store.set("watchlist", watchlist);
     }
-    const oldKey = this.store.get("apikey");
-    if (typeof oldKey === "string" && oldKey) this.setAPIKey(oldKey);
     this.store.delete("usedsymbols");
     this.store.delete("stocks");
-    this.store.delete("apikey");
+    // Finnhub was removed in 1.5: forget its key and the feed choice.
+    for (const key of ["apikey", "apiKey", "apiKeyEncrypted"]) this.store.delete(key);
+    const settings = this.store.get("settings");
+    if (settings && "provider" in settings) {
+      delete settings.provider;
+      this.store.set("settings", settings);
+    }
   }
 }

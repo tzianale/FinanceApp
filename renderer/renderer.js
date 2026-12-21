@@ -7,10 +7,6 @@ function bannerText(state) {
       return `Can't reach TWS or IB Gateway at ${where}. Start it and turn on API connections, or check the port.`;
     case "client-id-in-use":
       return "Another app is connected to TWS with the same client ID. Pick a different one.";
-    case "auth-error":
-      return "Finnhub rejected your API key. Check it in Settings.";
-    case "no-key":
-      return "Add your free Finnhub API key to get live prices.";
     default:
       return null;
   }
@@ -229,12 +225,11 @@ function showError(message) {
   els.input.setAttribute("aria-invalid", message ? "true" : "false");
 }
 
-els.form.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const symbol = els.input.value.trim();
+/** Adds a symbol to the watchlist; used by the form and by search suggestions. */
+async function addSymbol(symbol) {
   if (!symbol) {
-    showError("Enter a ticker symbol.");
-    return;
+    showError("Search for a company or enter a ticker.");
+    return false;
   }
   const result = await window.api.addStock(symbol);
   if (result.ok) {
@@ -244,6 +239,12 @@ els.form.addEventListener("submit", async (event) => {
     showError(result.error);
   }
   els.input.focus();
+  return result.ok;
+}
+
+els.form.addEventListener("submit", (event) => {
+  event.preventDefault();
+  addSymbol(els.input.value.trim());
 });
 
 els.input.addEventListener("input", () => showError(""));

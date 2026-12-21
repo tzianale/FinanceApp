@@ -11,16 +11,15 @@ const DAY = 24 * HOUR;
 
 /**
  * Chart ranges. `ibkr` is the TWS durationStr / barSizeSetting pair,
- * `finnhub` the candle resolution and how far back to ask, `span` and `bars`
- * how the demo spreads its made-up bars, `cacheMs` how long a history stays fresh.
+ * `span` and `bars` how the demo spreads its made-up bars, `cacheMs` how long a history stays fresh.
  */
 export const RANGES = {
-  "1D": { label: "1D", ibkr: ["1 D", "5 mins"], finnhub: ["5", DAY], span: 6.5 * HOUR, bars: 78, cacheMs: MINUTE },
-  "1W": { label: "1W", ibkr: ["1 W", "30 mins"], finnhub: ["30", 7 * DAY], span: 7 * DAY, bars: 65, cacheMs: 5 * MINUTE },
-  "1M": { label: "1M", ibkr: ["1 M", "1 hour"], finnhub: ["60", 30 * DAY], span: 30 * DAY, bars: 150, cacheMs: 30 * MINUTE },
-  "6M": { label: "6M", ibkr: ["6 M", "1 day"], finnhub: ["D", 182 * DAY], span: 182 * DAY, bars: 126, cacheMs: HOUR },
-  "1Y": { label: "1Y", ibkr: ["1 Y", "1 day"], finnhub: ["D", 365 * DAY], span: 365 * DAY, bars: 252, cacheMs: HOUR },
-  "5Y": { label: "5Y", ibkr: ["5 Y", "1 week"], finnhub: ["W", 5 * 365 * DAY], span: 5 * 365 * DAY, bars: 260, cacheMs: HOUR },
+  "1D": { label: "1D", ibkr: ["1 D", "5 mins"], span: 6.5 * HOUR, bars: 78, cacheMs: MINUTE },
+  "1W": { label: "1W", ibkr: ["1 W", "30 mins"], span: 7 * DAY, bars: 65, cacheMs: 5 * MINUTE },
+  "1M": { label: "1M", ibkr: ["1 M", "1 hour"], span: 30 * DAY, bars: 150, cacheMs: 30 * MINUTE },
+  "6M": { label: "6M", ibkr: ["6 M", "1 day"], span: 182 * DAY, bars: 126, cacheMs: HOUR },
+  "1Y": { label: "1Y", ibkr: ["1 Y", "1 day"], span: 365 * DAY, bars: 252, cacheMs: HOUR },
+  "5Y": { label: "5Y", ibkr: ["5 Y", "1 week"], span: 5 * 365 * DAY, bars: 260, cacheMs: HOUR },
 };
 
 export const RANGE_IDS = Object.keys(RANGES);

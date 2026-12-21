@@ -20,6 +20,9 @@ class FakeTws extends EventEmitter {
   reqMarketDataType(type) { this.calls.push(["reqMarketDataType", type]); }
   reqMktData(reqId, contract) { this.calls.push(["reqMktData", reqId, contract.symbol ?? `conId:${contract.conId}`]); }
   reqPositions() { this.calls.push(["reqPositions"]); }
+  reqAccountSummary(reqId, group, tags) { this.calls.push(["reqAccountSummary", reqId, group]); }
+  reqPnL(reqId, account) { this.calls.push(["reqPnL", reqId, account]); }
+  reqMatchingSymbols(reqId, pattern) { this.calls.push(["reqMatchingSymbols", reqId, pattern]); }
   reqHistoricalData(reqId, contract, end, duration, barSize) {
     this.calls.push(["reqHistoricalData", reqId, contract.symbol, duration, barSize]);
   }
@@ -53,6 +56,7 @@ test("requests delayed fallback and every symbol once TWS is ready", (t) => {
     ["reqMktData", 1, "AAPL"],
     ["reqMktData", 2, "NESN"],
     ["reqPositions"],
+    ["reqAccountSummary", 4_000_000, "All"],
   ]);
   assert.equal(states.at(-1), "live");
 });
@@ -214,4 +218,78 @@ test("history: fails fast when not connected, and on disconnect", async (t) => {
   const pending = feed.getHistory("AAPL", "1D");
   tws.emit(EventName.disconnected);
   await assert.rejects(pending, /Lost the connection/);
+});
+
+test("search maps IBKR results to symbols and skips what the app can't show", async (t) => {
+  const { feed, tws } = makeFeed([], t);
+  tws.ready();
+  const pending = feed.searchSymbols("nestle");
+  assert.deepEqual(tws.calls.at(-1), ["reqMatchingSymbols", 3_000_000, "nestle"]);
+  tws.emit(EventName.symbolSamples, 3_000_000, [
+    { contract: { conId: 1, symbol: "NESN", secType: "STK", primaryExch: "EBS", currency: "CHF", description: "NESTLE SA-REG" } },
+    { contract: { conId: 2, symbol: "NSRGY", secType: "STK", primaryExch: "PINK", currency: "USD", description: "NESTLE SA-SPONS ADR" } },
+    { contract: { conId: 3, symbol: "NESN", secType: "STK", primaryExch: "LSEIOB1", currency: "USD" } },
+    { contract: { conId: 4, symbol: "NESM", secType: "IND", primaryExch: "EBS", currency: "CHF" } },
+    { contract: { conId: 5, symbol: "BRK B", secType: "STK", primaryExch: "NYSE", currency: "USD", description: "BERKSHIRE HATH-CL B" } },
+  ]);
+  const results = await pending;
+  assert.deepEqual(results.map((r) => r.symbol), ["SIX:NESN", "BRK.B"]);
+  assert.equal(results[0].name, "NESTLE SA-REG");
+  assert.equal(results[0].market, "SIX Swiss Exchange");
+  assert.equal(results[1].ticker, "BRK.B");
+});
+
+test("searches are spaced at least a second apart", async (t) => {
+  const { feed, tws } = makeFeed([], t);
+  tws.ready();
+  const first = feed.searchSymbols("a");
+  tws.emit(EventName.symbolSamples, 3_000_000, []);
+  await first;
+  const started = Date.now();
+  const second = feed.searchSymbols("ap");
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(tws.calls.filter(([n]) => n === "reqMatchingSymbols").length, 1, "second search waits");
+  await new Promise((r) => setTimeout(r, 1000));
+  tws.emit(EventName.symbolSamples, 3_000_001, []);
+  await second;
+  assert.ok(Date.now() - started >= 900);
+});
+
+test("search fails clearly when TWS isn't connected", async (t) => {
+  const { feed } = makeFeed([], t);
+  await assert.rejects(feed.searchSymbols("aapl"), /Connect to TWS/);
+});
+
+test("quote details: bid/ask, ranges and dividends", async (t) => {
+  const { feed, tws } = makeFeed(["AAPL"], t);
+  tws.ready();
+  tws.emit(EventName.tickPrice, 1, TickType.DELAYED_BID, 230.1);
+  tws.emit(EventName.tickPrice, 1, TickType.ASK, 230.3);
+  tws.emit(EventName.tickPrice, 1, TickType.HIGH_52_WEEK, 260);
+  tws.emit(EventName.tickPrice, 1, TickType.LOW_52_WEEK, 165);
+  tws.emit(EventName.tickString, 1, TickType.IB_DIVIDENDS, "0.96,1.04,20270212,0.26");
+  const [details] = await once(feed, "details");
+  assert.equal(details.AAPL.bid, 230.1);
+  assert.equal(details.AAPL.ask, 230.3);
+  assert.equal(details.AAPL.high52, 260);
+  assert.deepEqual(details.AAPL.dividends, { past12: 0.96, next12: 1.04, nextDate: Date.UTC(2027, 1, 12, 12), nextAmount: 0.26 });
+});
+
+test("account summary and daily P&L per account", async (t) => {
+  const { feed, tws } = makeFeed([], t);
+  tws.emit(EventName.managedAccounts, "DU111,DU222");
+  assert.deepEqual(tws.calls.filter(([n]) => n === "reqPnL"), [["reqPnL", 4_000_001, "DU111"], ["reqPnL", 4_000_002, "DU222"]]);
+  tws.ready();
+  tws.emit(EventName.accountSummary, 4_000_000, "DU111", "NetLiquidation", "125000.50", "CHF");
+  tws.emit(EventName.accountSummary, 4_000_000, "DU111", "TotalCashValue", "20000", "CHF");
+  tws.emit(EventName.accountSummary, 4_000_000, "DU111", "SomethingElse", "1", "CHF");
+  tws.emit(EventName.pnl, 4_000_001, -312.4, 1500, Number.MAX_VALUE);
+  const [accounts] = await once(feed, "account");
+  const a = accounts.find((x) => x.id === "DU111");
+  assert.equal(a.netLiquidation, 125000.5);
+  assert.equal(a.cash, 20000);
+  assert.equal(a.currency, "CHF");
+  assert.equal(a.dailyPnL, -312.4);
+  assert.equal(a.realizedPnL, null, "sentinel value means unknown");
+  assert.ok(!("SomethingElse" in a));
 });

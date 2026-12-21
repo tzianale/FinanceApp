@@ -1,12 +1,20 @@
 import PriceFeed from "./feed.mjs";
 import { demoBars } from "../history.mjs";
+import { IBKR_MARKETS, marketName } from "../symbol.mjs";
 
 // Rough starting points so the demo looks plausible. Not real quotes.
 const SEED_PRICES = {
   AAPL: 230, MSFT: 420, NVDA: 130, TSLA: 250, AMZN: 190, GOOGL: 170, META: 560,
   "SIX:NESN": 80, "SIX:ROG": 260, "SIX:UBSG": 27,
 };
-const CURRENCIES = { SIX: "CHF", LSE: "GBP", XETRA: "EUR", TSE: "JPY" };
+// Names the demo search knows, as IBKR would return them.
+const DEMO_COMPANIES = {
+  AAPL: "Apple Inc", MSFT: "Microsoft Corp", NVDA: "NVIDIA Corp", TSLA: "Tesla Inc",
+  AMZN: "Amazon.com Inc", GOOGL: "Alphabet Inc-Cl A", META: "Meta Platforms Inc-Class A",
+  "SIX:NESN": "Nestle SA-Reg", "SIX:ROG": "Roche Holding AG-Genusschein", "SIX:UBSG": "UBS Group AG-Reg",
+  "SIX:NOVN": "Novartis AG-Reg", "LSE:VOD": "Vodafone Group PLC", "XETRA:SAP": "SAP SE",
+  "AMS:ASML": "ASML Holding NV", "TSE:7203": "Toyota Motor Corp",
+};
 
 // A made-up account for the Portfolio page.
 const DEMO_POSITIONS = [
@@ -17,7 +25,7 @@ const DEMO_POSITIONS = [
   { symbol: "SIX:UBSG", quantity: 150, avgCost: 21.8 },
 ];
 
-const currencyOf = (symbol) => CURRENCIES[symbol.includes(":") ? symbol.split(":")[0] : ""] ?? "USD";
+const currencyOf = (symbol) => IBKR_MARKETS[symbol.includes(":") ? symbol.split(":")[0] : ""]?.currency ?? "USD";
 
 /**
  * Offline feed with simulated prices, used by `npm run demo`.
@@ -36,6 +44,23 @@ export default class DemoFeed extends PriceFeed {
 
   get supportsHistory() {
     return true;
+  }
+
+  get supportsAccount() {
+    return true;
+  }
+
+  async searchSymbols(query) {
+    const q = query.trim().toLowerCase();
+    return Object.entries(DEMO_COMPANIES)
+      .filter(([symbol, name]) => symbol.toLowerCase().replace(/^.*:/, "").startsWith(q) || name.toLowerCase().includes(q))
+      .map(([symbol, name]) => ({
+        symbol,
+        ticker: symbol.replace(/^.*:/, ""),
+        name,
+        market: marketName(symbol),
+        currency: currencyOf(symbol),
+      }));
   }
 
   async getHistory(symbol, range) {
@@ -66,6 +91,8 @@ export default class DemoFeed extends PriceFeed {
 
   flush() {
     super.flush();
+    this.#emitDetails();
+    this.#emitAccount();
     this.emit(
       "portfolio",
       DEMO_POSITIONS.map((p) => ({
@@ -81,6 +108,43 @@ export default class DemoFeed extends PriceFeed {
         delayed: false,
       }))
     );
+  }
+
+  #emitDetails() {
+    const details = {};
+    for (const symbol of this.symbols) {
+      const price = this.#price(symbol);
+      const prev = this.#prevClose(symbol);
+      details[symbol] = {
+        bid: price * 0.9997,
+        ask: price * 1.0003,
+        dayOpen: prev * 1.002,
+        dayHigh: Math.max(price, prev) * 1.006,
+        dayLow: Math.min(price, prev) * 0.994,
+        high52: (SEED_PRICES[symbol] ?? price) * 1.32,
+        low52: (SEED_PRICES[symbol] ?? price) * 0.74,
+        dividends: symbol === "AAPL"
+          ? { past12: 1.0, next12: 1.04, nextDate: Date.UTC(2027, 1, 12, 12), nextAmount: 0.26 }
+          : null,
+      };
+    }
+    this.emit("details", details);
+  }
+
+  #emitAccount() {
+    // The account's base currency is USD; convert the Swiss positions at a fixed demo rate.
+    const usd = (symbol, amount) => amount * (currencyOf(symbol) === "CHF" ? 1.12 : 1);
+    const value = DEMO_POSITIONS.reduce((sum, p) => sum + usd(p.symbol, this.#price(p.symbol) * p.quantity), 0);
+    const daily = DEMO_POSITIONS.reduce(
+      (sum, p) => sum + usd(p.symbol, (this.#price(p.symbol) - this.#prevClose(p.symbol)) * p.quantity),
+      0
+    );
+    this.emit("account", [{
+      id: "DEMO", currency: "USD",
+      netLiquidation: value + 8420.15, cash: 8420.15, buyingPower: 33680.6, availableFunds: 8420.15,
+      grossPositionValue: value, excessLiquidity: 8420.15,
+      dailyPnL: daily, unrealizedPnL: null, realizedPnL: 0,
+    }]);
   }
 
   #prevClose(symbol) {

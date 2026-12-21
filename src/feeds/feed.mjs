@@ -14,6 +14,8 @@ const MAX_RECONNECT_DELAY_MS = 60000;
  *  - "symbol-error" ({ symbol, message })
  *  - "reference" ({ symbol, prevClose })  previous session's closing price
  *  - "portfolio" (positions[])  only feeds with supportsPortfolio
+ *  - "details" ({ [symbol]: { bid, ask, dayHigh, dayLow, dayOpen, high52, low52, dividends } })
+ *  - "account" ([{ id, currency, netLiquidation, cash, buyingPower, dailyPnL, ... }])
  */
 export default class PriceFeed extends EventEmitter {
   constructor(symbols = [], { flushInterval = 2000 } = {}) {
@@ -53,6 +55,16 @@ export default class PriceFeed extends EventEmitter {
   /** Whether this feed can load price history for charts. */
   get supportsHistory() {
     return false;
+  }
+
+  /** Whether this feed can report account balances and daily P&L. */
+  get supportsAccount() {
+    return false;
+  }
+
+  /** Finds stocks by ticker or name. */
+  searchSymbols() {
+    return Promise.reject(new Error("This price feed can't search."));
   }
 
   /** Loads price bars for a chart; see src/history.mjs. */

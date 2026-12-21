@@ -151,6 +151,7 @@ function registerIpc() {
   ipcMain.handle("get-portfolio", () => manager.getPortfolio());
   ipcMain.handle("set-alert", (_event, symbol, alert) => manager.setAlert(symbol, alert));
   ipcMain.handle("get-history", (_event, symbol, range) => manager.getHistory(symbol, range));
+  ipcMain.handle("search-symbols", (_event, query) => manager.searchSymbols(query));
 }
 
 // The Windows installer launches the app while creating shortcuts.

@@ -35,7 +35,6 @@ test("every range has settings for each feed", () => {
   assert.deepEqual(RANGE_IDS, ["1D", "1W", "1M", "6M", "1Y", "5Y"]);
   for (const r of Object.values(RANGES)) {
     assert.equal(r.ibkr.length, 2);
-    assert.equal(r.finnhub.length, 2);
     assert.ok(r.span > 0 && r.bars > 10 && r.cacheMs > 0);
   }
 });

@@ -1,12 +1,40 @@
 import { IBApi, EventName, IBApiTickType as TickType } from "@stoqey/ib";
 import PriceFeed from "./feed.mjs";
-import { toIbkrContract } from "../symbol.mjs";
+import { toIbkrContract, fromIbkrContract, marketName } from "../symbol.mjs";
 import { RANGES, parseIbkrTime, cleanBars } from "../history.mjs";
 
 // Position price requests use their own id range so they never clash with the watchlist's.
 const POSITION_REQ_BASE = 1_000_000;
 const HISTORY_REQ_BASE = 2_000_000;
+const SEARCH_REQ_BASE = 3_000_000;
+const ACCOUNT_REQ_BASE = 4_000_000;
 const HISTORY_TIMEOUT_MS = 30_000;
+const SEARCH_TIMEOUT_MS = 10_000;
+// IBKR allows one symbol search per second.
+const SEARCH_MIN_GAP_MS = 1_000;
+
+// Extra data with each quote: 165 = 52-week high/low, 456 = IB dividends.
+const GENERIC_TICKS = "165,456";
+const ACCOUNT_TAGS = "NetLiquidation,TotalCashValue,BuyingPower,AvailableFunds,GrossPositionValue,ExcessLiquidity";
+const ACCOUNT_FIELDS = {
+  NetLiquidation: "netLiquidation",
+  TotalCashValue: "cash",
+  BuyingPower: "buyingPower",
+  AvailableFunds: "availableFunds",
+  GrossPositionValue: "grossPositionValue",
+  ExcessLiquidity: "excessLiquidity",
+};
+
+/** Quote fields shown in the chart window, real-time and delayed tick types alike. */
+const DETAIL_TICKS = new Map([
+  [TickType.BID, "bid"], [TickType.DELAYED_BID, "bid"],
+  [TickType.ASK, "ask"], [TickType.DELAYED_ASK, "ask"],
+  [TickType.HIGH, "dayHigh"], [TickType.DELAYED_HIGH, "dayHigh"],
+  [TickType.LOW, "dayLow"], [TickType.DELAYED_LOW, "dayLow"],
+  [TickType.OPEN, "dayOpen"], [TickType.DELAYED_OPEN, "dayOpen"],
+  [TickType.LOW_52_WEEK, "low52"],
+  [TickType.HIGH_52_WEEK, "high52"],
+]);
 
 /** Real-time where the account has a subscription, 15-minute delayed otherwise. */
 const MARKET_DATA_DELAYED_FALLBACK = 3;
@@ -53,6 +81,14 @@ export default class IbkrFeed extends PriceFeed {
     this.nextPositionReqId = POSITION_REQ_BASE;
     this.histories = new Map(); // reqId -> pending history request
     this.nextHistoryReqId = HISTORY_REQ_BASE;
+    this.searches = new Map(); // reqId -> pending symbol search
+    this.nextSearchReqId = SEARCH_REQ_BASE;
+    this.lastSearchAt = 0;
+    this.details = new Map(); // symbol -> quote details
+    this.detailsDirty = false;
+    this.accounts = new Map(); // account id -> summary and P&L
+    this.pnlReqs = new Map(); // reqId -> account id
+    this.accountDirty = false;
     this.portfolioDirty = false;
   }
 
@@ -62,6 +98,47 @@ export default class IbkrFeed extends PriceFeed {
 
   get supportsHistory() {
     return true;
+  }
+
+  get supportsAccount() {
+    return true;
+  }
+
+  /**
+   * Searches IBKR for stocks by ticker or company name.
+   * @returns {Promise<{ symbol: string, ticker: string, name: string, market: string, currency: string }[]>}
+   */
+  async searchSymbols(query) {
+    if (!this.ready) throw new Error("Connect to TWS or IB Gateway to search.");
+    const wait = SEARCH_MIN_GAP_MS - (Date.now() - this.lastSearchAt);
+    if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+    if (!this.ready) throw new Error("Lost the connection to TWS.");
+    this.lastSearchAt = Date.now();
+    const reqId = this.nextSearchReqId++;
+    const descriptions = await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.searches.delete(reqId);
+        reject(new Error("TWS didn't answer the search. Try again."));
+      }, SEARCH_TIMEOUT_MS);
+      this.searches.set(reqId, { resolve, reject, timer });
+      this.ib.reqMatchingSymbols(reqId, query);
+    });
+    const results = [];
+    const seen = new Set();
+    for (const { contract } of descriptions) {
+      if (contract?.secType !== "STK") continue;
+      const symbol = fromIbkrContract(contract);
+      if (!symbol || seen.has(symbol)) continue;
+      seen.add(symbol);
+      results.push({
+        symbol,
+        ticker: symbol.replace(/^.*:/, ""),
+        name: contract.description || "",
+        market: marketName(symbol, contract.primaryExch),
+        currency: contract.currency,
+      });
+    }
+    return results;
   }
 
   /**
@@ -103,7 +180,55 @@ export default class IbkrFeed extends PriceFeed {
       ib.reqMarketDataType(MARKET_DATA_DELAYED_FALLBACK);
       this.symbols.forEach((symbol) => this.#request(symbol));
       ib.reqPositions();
+      ib.reqAccountSummary(ACCOUNT_REQ_BASE, "All", ACCOUNT_TAGS);
       this.startFlushing();
+    });
+
+    // TWS lists the accounts this login can see; ask for each one's daily P&L.
+    ib.on(EventName.managedAccounts, (list) => {
+      if (this.ib !== ib) return;
+      for (const id of String(list).split(",").map((a) => a.trim()).filter(Boolean)) {
+        if ([...this.pnlReqs.values()].includes(id)) continue;
+        const reqId = ACCOUNT_REQ_BASE + 1 + this.pnlReqs.size;
+        this.pnlReqs.set(reqId, id);
+        this.#account(id);
+        ib.reqPnL(reqId, id, "");
+      }
+    });
+
+    ib.on(EventName.accountSummary, (reqId, account, tag, value, currency) => {
+      if (this.ib !== ib || !ACCOUNT_FIELDS[tag]) return;
+      const entry = this.#account(account);
+      entry[ACCOUNT_FIELDS[tag]] = Number(value);
+      if (currency) entry.currency = currency;
+      this.accountDirty = true;
+    });
+
+    ib.on(EventName.pnl, (reqId, dailyPnL, unrealizedPnL, realizedPnL) => {
+      if (this.ib !== ib) return;
+      const id = this.pnlReqs.get(reqId);
+      if (!id) return;
+      const entry = this.#account(id);
+      // TWS sends a huge sentinel value when a number isn't available.
+      const clean = (v) => (Number.isFinite(v) && Math.abs(v) < 1e300 ? v : null);
+      entry.dailyPnL = clean(dailyPnL);
+      entry.unrealizedPnL = clean(unrealizedPnL);
+      entry.realizedPnL = clean(realizedPnL);
+      this.accountDirty = true;
+    });
+
+    ib.on(EventName.symbolSamples, (reqId, descriptions) => {
+      const search = this.searches.get(reqId);
+      if (!search) return;
+      this.searches.delete(reqId);
+      clearTimeout(search.timer);
+      search.resolve(descriptions ?? []);
+    });
+
+    ib.on(EventName.tickString, (reqId, field, value) => {
+      if (this.ib !== ib || field !== TickType.IB_DIVIDENDS) return;
+      const symbol = this.symbolsByReq.get(reqId);
+      if (symbol) this.#setDetail(symbol, "dividends", parseDividends(value));
     });
 
     ib.on(EventName.position, (account, contract, quantity, avgCost) => {
@@ -156,6 +281,7 @@ export default class IbkrFeed extends PriceFeed {
     this.reqIds.delete(symbol);
     this.symbolsByReq.delete(reqId);
     this.hasLast.delete(symbol);
+    this.details.delete(symbol);
     if (this.ready) this.ib.cancelMktData(reqId);
   }
 
@@ -173,11 +299,31 @@ export default class IbkrFeed extends PriceFeed {
     const reqId = this.nextReqId++;
     this.reqIds.set(symbol, reqId);
     this.symbolsByReq.set(reqId, symbol);
-    this.ib.reqMktData(reqId, contract, "", false, false);
+    this.ib.reqMktData(reqId, contract, GENERIC_TICKS, false, false);
+  }
+
+  #account(id) {
+    if (!this.accounts.has(id)) this.accounts.set(id, { id });
+    return this.accounts.get(id);
+  }
+
+  #setDetail(symbol, key, value) {
+    const entry = this.details.get(symbol) ?? {};
+    entry[key] = value;
+    this.details.set(symbol, entry);
+    this.detailsDirty = true;
   }
 
   flush() {
     super.flush();
+    if (this.detailsDirty) {
+      this.detailsDirty = false;
+      this.emit("details", Object.fromEntries([...this.details].map(([k, v]) => [k, { ...v }])));
+    }
+    if (this.accountDirty) {
+      this.accountDirty = false;
+      this.emit("account", [...this.accounts.values()].map((a) => ({ ...a })));
+    }
     if (this.portfolioDirty) {
       this.portfolioDirty = false;
       this.emit("portfolio", [...this.positions.values()].map((p) => ({ ...p })));
@@ -240,6 +386,11 @@ export default class IbkrFeed extends PriceFeed {
     const symbol = this.symbolsByReq.get(reqId);
     if (!symbol) return;
 
+    if (DETAIL_TICKS.has(field)) {
+      this.#setDetail(symbol, DETAIL_TICKS.get(field), value);
+      return;
+    }
+
     const isLast = LAST_TICKS.has(field);
     const isClose = CLOSE_TICKS.has(field);
     if (!isLast && !isClose) return;
@@ -279,6 +430,13 @@ export default class IbkrFeed extends PriceFeed {
   }
 
   #handleError(error, code, reqId) {
+    const search = this.searches.get(reqId);
+    if (search) {
+      this.searches.delete(reqId);
+      clearTimeout(search.timer);
+      search.reject(new Error(`TWS couldn't search: ${error?.message ?? code}`));
+      return;
+    }
     if (this.histories.has(reqId)) {
       // "HMDS query returned no data" means an empty range, not a failure.
       if (/no data/i.test(String(error?.message ?? ""))) this.#finishHistory(reqId, null);
@@ -324,6 +482,13 @@ export default class IbkrFeed extends PriceFeed {
     for (const reqId of [...this.histories.keys()]) {
       this.#finishHistory(reqId, new Error("Lost the connection to TWS."));
     }
+    for (const [reqId, search] of this.searches) {
+      clearTimeout(search.timer);
+      search.reject(new Error("Lost the connection to TWS."));
+      this.searches.delete(reqId);
+    }
+    this.pnlReqs.clear();
+    this.details.clear();
     if (ib) {
       try {
         ib.disconnect();
@@ -332,4 +497,20 @@ export default class IbkrFeed extends PriceFeed {
       }
     }
   }
+}
+
+/**
+ * IB dividends tick: "past12,next12,nextDate,nextAmount", e.g. "0.83,0.92,20270115,0.23".
+ * Missing parts are empty.
+ */
+export function parseDividends(value) {
+  const [past12, next12, date, amount] = String(value ?? "").split(",");
+  const num = (v) => (v !== undefined && v !== "" && Number.isFinite(Number(v)) ? Number(v) : null);
+  const d = /^(\d{4})(\d{2})(\d{2})$/.exec(date ?? "");
+  return {
+    past12: num(past12),
+    next12: num(next12),
+    nextDate: d ? Date.UTC(Number(d[1]), Number(d[2]) - 1, Number(d[3]), 12) : null,
+    nextAmount: num(amount),
+  };
 }

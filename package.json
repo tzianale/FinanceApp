@@ -1,8 +1,8 @@
 {
   "name": "financeapp",
   "productName": "Finance App",
-  "version": "1.4.0",
-  "description": "Desktop stock watchlist and portfolio tracker with live prices from Interactive Brokers or Finnhub",
+  "version": "1.5.0",
+  "description": "Desktop stock watchlist, portfolio and price charts with live data from Interactive Brokers",
   "type": "module",
   "main": "main.js",
   "scripts": {
@@ -20,7 +20,6 @@
   },
   "keywords": [
     "electron",
-    "finnhub",
     "ibkr",
     "interactive-brokers",
     "portfolio",
@@ -46,8 +45,7 @@
     "@stoqey/ib": "^1.6.15",
     "electron-squirrel-startup": "^1.0.1",
     "electron-store": "^12.0.0",
-    "rxjs": "^7.8.2",
-    "ws": "^8.23.4"
+    "rxjs": "^7.8.2"
   },
   "engines": {
     "node": ">=22.13"

@@ -1,6 +1,5 @@
 import EventEmitter from "events";
 import IbkrFeed from "./feeds/ibkr.mjs";
-import FinnhubFeed from "./feeds/finnhub.mjs";
 import DemoFeed from "./feeds/demo.mjs";
 import DataStorage from "./datastorage.mjs";
 import Stock from "./stock.mjs";
@@ -36,6 +35,7 @@ export default class StockManager extends EventEmitter {
     this.feed = null;
     this.rawPositions = null; // null until the feed has sent positions
     this.historyCache = new Map(); // "symbol|range" -> { at, bars }
+    this.accounts = null; // account balances and daily P&L, once the feed sends them
   }
 
   start() {
@@ -56,18 +56,15 @@ export default class StockManager extends EventEmitter {
   }
 
   getSettings() {
-    return { ...this.storage.getSettings(), hasKey: Boolean(this.storage.getAPIKey()), demo: this.demo };
+    return { ...this.storage.getSettings(), demo: this.demo };
   }
 
   /**
-   * @param {{ provider?: string, ibkr?: object, apiKey?: string }} changes
+   * @param {{ ibkr?: { host?: string, port?: number|string, clientId?: number|string } }} changes
    */
-  updateSettings({ provider, ibkr, apiKey } = {}) {
+  updateSettings({ ibkr } = {}) {
     const current = this.storage.getSettings();
-    const next = {
-      provider: provider === "finnhub" || provider === "ibkr" ? provider : current.provider,
-      ibkr: { ...current.ibkr },
-    };
+    const next = { ibkr: { ...current.ibkr } };
     if (ibkr) {
       const host = String(ibkr.host ?? "").trim();
       const port = Number(ibkr.port);
@@ -77,7 +74,6 @@ export default class StockManager extends EventEmitter {
       if (Number.isInteger(clientId) && clientId >= 0) next.ibkr.clientId = clientId;
     }
     this.storage.setSettings(next);
-    if (typeof apiKey === "string" && apiKey.trim()) this.storage.setAPIKey(apiKey.trim());
     this.#startFeed();
     return this.getSettings();
   }
@@ -157,16 +153,32 @@ export default class StockManager extends EventEmitter {
   }
 
   #sourceName() {
-    if (this.demo) return "Demo data";
-    return this.storage.getSettings().provider === "finnhub" ? "Finnhub" : "Interactive Brokers";
+    return this.demo ? "Demo data" : "Interactive Brokers";
+  }
+
+  /**
+   * Finds stocks by ticker or company name, marking the ones already on the list.
+   * @returns {Promise<{ ok: true, results: object[] } | { ok: false, error: string }>}
+   */
+  async searchSymbols(query) {
+    const q = String(query ?? "").trim();
+    if (!q || q.length > 40) return { ok: true, results: [] };
+    try {
+      const results = await this.feed.searchSymbols(q);
+      const onList = new Set(this.stocks.map((s) => s.symbol));
+      return { ok: true, results: results.slice(0, 12).map((r) => ({ ...r, onList: onList.has(r.symbol) })) };
+    } catch (error) {
+      return { ok: false, error: error.message };
+    }
   }
 
   getPortfolio() {
     const supported = Boolean(this.feed?.supportsPortfolio);
+    const accounts = this.accounts ?? [];
     if (!supported || this.rawPositions === null) {
-      return { supported, loaded: false, demo: this.demo, positions: [], totals: [] };
+      return { supported, loaded: false, demo: this.demo, positions: [], totals: [], accounts };
     }
-    return { supported, loaded: true, demo: this.demo, ...buildPortfolio(this.rawPositions) };
+    return { supported, loaded: true, demo: this.demo, accounts, ...buildPortfolio(this.rawPositions) };
   }
 
   getStocks() {
@@ -180,10 +192,9 @@ export default class StockManager extends EventEmitter {
     const symbols = this.stocks.map((s) => s.symbol);
     this.stocks.forEach((s) => s.setError(null));
 
-    if (this.demo) this.feed = new DemoFeed({}, symbols);
-    else if (settings.provider === "finnhub") this.feed = new FinnhubFeed({ apiKey: this.storage.getAPIKey() }, symbols);
-    else this.feed = new IbkrFeed(settings.ibkr, symbols);
+    this.feed = this.demo ? new DemoFeed({}, symbols) : new IbkrFeed(settings.ibkr, symbols);
     this.rawPositions = null;
+    this.accounts = null;
     this.historyCache.clear();
     this.emit("portfolio", this.getPortfolio());
 
@@ -205,6 +216,16 @@ export default class StockManager extends EventEmitter {
         stock.setPrevClose(prevClose);
         this.emit("updated", this.getStocks());
       }
+    });
+    this.feed.on("details", (bySymbol) => {
+      for (const stock of this.stocks) {
+        if (bySymbol[stock.symbol]) stock.details = bySymbol[stock.symbol];
+      }
+      this.emit("updated", this.getStocks());
+    });
+    this.feed.on("account", (accounts) => {
+      this.accounts = accounts;
+      if (this.rawPositions !== null) this.emit("portfolio", this.getPortfolio());
     });
     this.feed.on("portfolio", (positions) => {
       this.rawPositions = positions;

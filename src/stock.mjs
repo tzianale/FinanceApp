@@ -21,6 +21,7 @@ export default class Stock {
     this.history = [];
     this.alert = normalizeAlert(alert);
     this.fired = { above: false, below: false };
+    this.details = null; // bid/ask, day and 52-week range, dividends
   }
 
   /**
@@ -111,6 +112,7 @@ export default class Stock {
       sessionChange: this.sessionChange,
       history: [...this.history],
       alert: this.alert,
+      details: this.details,
     };
   }
 }

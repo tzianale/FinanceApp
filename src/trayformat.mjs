@@ -42,8 +42,6 @@ export const STATUS_LABELS = {
   demo: "Demo data",
   connecting: "Connecting…",
   offline: "Offline, retrying",
-  "no-key": "No Finnhub API key",
-  "auth-error": "Finnhub key rejected",
   "no-gateway": "TWS not running",
   "client-id-in-use": "TWS client ID in use",
 };

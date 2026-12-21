@@ -25,6 +25,7 @@ const chart = {
   tip: document.getElementById("chart-tip"),
   message: document.getElementById("chart-message"),
   stats: document.getElementById("chart-stats"),
+  quote: document.getElementById("chart-quote"),
   source: document.getElementById("chart-source"),
   close: document.getElementById("chart-close"),
   state: { symbol: null, range: "1D", bars: [], currency: null, active: null, request: 0, geometry: null },
@@ -235,7 +236,66 @@ async function loadRange(range) {
   chart.source.textContent = `${prices}Regular trading hours. Source: ${result.source}.`;
 }
 
+function quoteItem(term, value, extra) {
+  const wrap = document.createElement("div");
+  const dt = document.createElement("dt");
+  dt.className = "text-xs font-semibold uppercase tracking-wide text-slate-600";
+  dt.textContent = term;
+  const dd = document.createElement("dd");
+  dd.className = "font-semibold tabular-nums text-slate-900";
+  dd.textContent = value;
+  wrap.append(dt, dd);
+  if (extra) wrap.append(extra);
+  return wrap;
+}
+
+/** A small track showing where today's price sits in the 52-week range. */
+function rangeBar(low, high, price) {
+  const track = document.createElement("div");
+  track.className = "relative mt-2 h-1.5 rounded-full bg-slate-200";
+  track.setAttribute("aria-hidden", "true");
+  if (price !== null && high > low) {
+    const marker = document.createElement("div");
+    marker.className = "absolute -top-1 h-3.5 w-1.5 -translate-x-1/2 rounded-full bg-brand";
+    marker.style.left = `${Math.min(100, Math.max(0, ((price - low) / (high - low)) * 100))}%`;
+    track.append(marker);
+  }
+  return track;
+}
+
+/** Bid/ask, day and 52-week range and dividends from IBKR's quote. */
+function renderQuote(stock) {
+  const d = stock.details;
+  const items = [];
+  if (d) {
+    const f = (v) => (Number.isFinite(v) ? chartMoney.format(v) : "–");
+    if (d.bid || d.ask) items.push(quoteItem("Bid / Ask", `${f(d.bid)} / ${f(d.ask)}`));
+    if (d.dayLow || d.dayHigh) {
+      const open = d.dayOpen ? ` · open ${f(d.dayOpen)}` : "";
+      items.push(quoteItem("Day range", `${f(d.dayLow)} – ${f(d.dayHigh)}${open}`));
+    }
+    if (d.low52 && d.high52) {
+      items.push(quoteItem("52-week range", `${f(d.low52)} – ${f(d.high52)}`, rangeBar(d.low52, d.high52, stock.price)));
+    }
+    const div = d.dividends;
+    if (div && (div.past12 || div.nextAmount)) {
+      const yieldPct = div.past12 && stock.price ? ` (${((div.past12 / stock.price) * 100).toFixed(2)}% yield)` : "";
+      const next = div.nextAmount && div.nextDate
+        ? `Next ${f(div.nextAmount)} on ${new Date(div.nextDate).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}`
+        : null;
+      const note = document.createElement("p");
+      note.className = "text-xs text-slate-600";
+      note.textContent = next ?? "";
+      items.push(quoteItem("Dividends, last 12 months", `${f(div.past12)}${yieldPct}`, next ? note : null));
+    }
+  }
+  chart.quote.replaceChildren(...items);
+  chart.quote.classList.toggle("hidden", !items.length);
+  chart.quote.classList.toggle("grid", items.length > 0);
+}
+
 function renderHeader(stock) {
+  renderQuote(stock);
   chart.title.textContent = stock.symbol;
   chart.price.textContent =
     stock.price !== null ? `${chartMoney.format(stock.price)} ${stock.currency ?? ""}`.trim() : "No price yet";

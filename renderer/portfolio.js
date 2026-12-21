@@ -1,6 +1,7 @@
 const els = {
   status: document.getElementById("status"),
   accounts: document.getElementById("accounts"),
+  account: document.getElementById("account"),
   notice: document.getElementById("notice"),
   noticeTitle: document.getElementById("notice-title"),
   noticeText: document.getElementById("notice-text"),
@@ -34,7 +35,7 @@ function renderTotals(totals) {
   els.totals.replaceChildren(
     ...totals.map((t) => {
       const card = el("div", "panel");
-      card.append(el("p", "panel-title", `Total in ${t.currency}`));
+      card.append(el("p", "panel-title", `Positions in ${t.currency}`));
       card.append(el("p", "text-2xl font-semibold tabular-nums text-slate-900", `${money.format(t.marketValue)} ${t.currency}`));
       const pnl = el("p", `mt-1 text-sm font-medium tabular-nums ${tone(t.pnl)}`);
       pnl.textContent = `${signed(t.pnl)} ${t.currency}` + (t.pnlPct !== null ? ` (${signed(t.pnlPct)}%)` : "");
@@ -77,7 +78,44 @@ function renderRow(p, showAccount) {
   return tr;
 }
 
+/** Balances and today's P/L for each account, above the positions. */
+function renderAccounts(accounts) {
+  const shown = (accounts ?? []).filter((a) => Number.isFinite(a.netLiquidation) || Number.isFinite(a.dailyPnL));
+  els.account.classList.toggle("hidden", !shown.length);
+  els.account.classList.toggle("flex", shown.length > 0);
+  els.account.replaceChildren(
+    ...shown.map((a) => {
+      const block = el("div", "flex flex-col gap-2");
+      if (shown.length > 1) block.append(el("h2", "text-sm font-semibold text-slate-700", `Account ${a.id}`));
+      const grid = el("div", "grid gap-4 sm:grid-cols-2 lg:grid-cols-4");
+      const cur = a.currency ? ` ${a.currency}` : "";
+      const card = (title, value, tone, note) => {
+        const c = el("div", "panel");
+        c.append(el("p", "panel-title", title));
+        c.append(el("p", `text-2xl font-semibold tabular-nums ${tone ?? "text-slate-900"}`, value));
+        if (note) c.append(el("p", "mt-1 text-xs text-slate-600", note));
+        return c;
+      };
+      const fmt = (v) => (Number.isFinite(v) ? `${money.format(v)}${cur}` : "–");
+      grid.append(
+        card("Net liquidation", fmt(a.netLiquidation)),
+        card(
+          "Today's P/L",
+          Number.isFinite(a.dailyPnL) ? `${signed(a.dailyPnL)}${cur}` : "–",
+          Number.isFinite(a.dailyPnL) ? tone(a.dailyPnL) : undefined,
+          Number.isFinite(a.realizedPnL) && a.realizedPnL !== 0 ? `${signed(a.realizedPnL)}${cur} realized` : null
+        ),
+        card("Cash", fmt(a.cash)),
+        card("Buying power", fmt(a.buyingPower))
+      );
+      block.append(grid);
+      return block;
+    })
+  );
+}
+
 function render(portfolio) {
+  renderAccounts(portfolio.accounts);
   if (!portfolio.supported) {
     showNotice("Portfolio needs Interactive Brokers", "Switch the price feed to IBKR in Settings to see your positions.");
     return;

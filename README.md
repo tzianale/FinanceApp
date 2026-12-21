@@ -1,6 +1,6 @@
 # Finance App
 
-A desktop stock watchlist and portfolio tracker with live prices from Interactive Brokers or Finnhub. Built with Electron and Tailwind CSS.
+A desktop stock watchlist, portfolio and charting app for Interactive Brokers accounts. Built with Electron and Tailwind CSS.
 
 ![Finance App watchlist](docs/screenshot.png)
 
@@ -14,20 +14,26 @@ Get the latest version from [Releases](https://github.com/tzianale/FinanceApp/re
 
 ## Features
 
-- **Live prices** from Interactive Brokers through TWS or IB Gateway: US stocks plus SIX, LSE, Xetra and Tokyo
-- **Day change** against the previous close, and a price chart per stock
-- **Historical charts:** click a stock for 1 day to 5 years of prices, with a crosshair to read any point
-- **Portfolio** of your IBKR positions with market value and unrealized profit/loss, totalled per currency
-- **Price alerts** as desktop notifications when a stock rises or falls past your price
-- **Tray icon** with your watchlist at a glance; closing the window keeps prices and alerts running
+- **Live prices** from IBKR for US stocks and SIX, LSE, Xetra, Euronext, Milan, Tokyo, Hong Kong, ASX and Toronto
+- **Symbol search:** type a company name and pick the listing
+- **Charts** from 1 day to 5 years, with bid/ask, day and 52-week range, and dividends
+- **Portfolio:** net liquidation, today's P/L, cash, buying power, and every position with unrealized P/L
+- **Price alerts** as desktop notifications
+- **Tray icon** with your watchlist; closing the window keeps prices and alerts running
 - Delayed prices without a market data subscription, clearly marked
-- **Finnhub** as an alternative feed: free API key, US stocks and crypto
-- Open or closed status for New York, London, Zurich and Tokyo
-- Read-only: the app requests prices and positions, never orders
+- Read-only: the app never sends orders
 
 ![Price chart](docs/chart.png)
 
 ![Portfolio page](docs/portfolio.png)
+
+## Setup
+
+1. Log in to TWS or IB Gateway.
+2. Under API settings, turn on **Enable ActiveX and Socket Clients** and **Read-Only API**.
+3. In the app's Settings, pick the matching port (TWS paper 7497, live 7496; IB Gateway paper 4002, live 4001).
+
+No IBKR account? `npm run demo` shows the app with simulated prices and a sample portfolio.
 
 ## Run from source
 
@@ -35,19 +41,16 @@ Needs Node.js 22.13 or later.
 
 ```bash
 npm install
-npm run demo    # simulated prices and portfolio, no account needed
-npm start       # live prices
+npm start       # connects to TWS or IB Gateway
+npm run demo    # simulated data
+npm test
 ```
 
-For IBKR, log in to TWS or IB Gateway, turn on **Enable ActiveX and Socket Clients** and **Read-Only API** under API settings, then pick the matching port in the app's Settings. For Finnhub, paste a free key from [finnhub.io](https://finnhub.io) instead.
-
-Symbols are `AAPL` for US stocks and `MARKET:TICKER` elsewhere, e.g. `SIX:NESN`.
-
-`npm test` runs the tests. `npm run make` builds installers for your platform. Pushing a `v*` tag builds them for all three platforms and publishes a release.
+`npm run make` builds installers for your platform. Pushing a `v*` tag builds them for all three platforms and publishes a release.
 
 ## How it works
 
-The main process (`src/`) holds the watchlist, alerts and one price feed (`src/feeds/`: IBKR over the TWS API, Finnhub over WebSocket, or the demo). Feeds buffer prices per symbol and send updates to the window every 2 seconds. The window (`renderer/`) talks to the main process only through a small, sandboxed preload bridge.
+The main process (`src/`) holds the watchlist, alerts and the IBKR connection (`src/feeds/ibkr.mjs`, over the TWS API with [@stoqey/ib](https://github.com/stoqey/ib)). Prices are buffered per symbol and sent to the window every 2 seconds. The window (`renderer/`) talks to the main process only through a small, sandboxed preload bridge.
 
 ## License
 

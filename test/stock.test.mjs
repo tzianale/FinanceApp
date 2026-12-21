@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import Stock from "../src/stock.mjs";
-import { SYMBOL_PATTERN, normalizeSymbol, toIbkrContract } from "../src/symbol.mjs";
+import { SYMBOL_PATTERN, normalizeSymbol, toIbkrContract, fromIbkrContract } from "../src/symbol.mjs";
 
 test("session change is measured from the first price seen", () => {
   const stock = new Stock("AAPL", { price: 180 });
@@ -40,6 +40,22 @@ test("symbols map to IBKR contracts", () => {
   });
   assert.equal(toIbkrContract("XETRA:SAP").primaryExch, "IBIS");
   assert.equal(toIbkrContract("BINANCE:BTCUSDT"), null);
+  assert.deepEqual(toIbkrContract("HKEX:700"), {
+    symbol: "700", secType: "STK", exchange: "SMART", primaryExch: "SEHK", currency: "HKD",
+  });
+});
+
+test("IBKR contracts map back to symbols", () => {
+  assert.equal(fromIbkrContract({ symbol: "AAPL", primaryExch: "NASDAQ", currency: "USD" }), "AAPL");
+  assert.equal(fromIbkrContract({ symbol: "BRK B", primaryExch: "NYSE", currency: "USD" }), "BRK.B");
+  assert.equal(fromIbkrContract({ symbol: "NESN", primaryExch: "EBS", currency: "CHF" }), "SIX:NESN");
+  assert.equal(fromIbkrContract({ symbol: "SHOP", primaryExch: "TSE", currency: "CAD" }), "TSX:SHOP");
+  assert.equal(fromIbkrContract({ symbol: "NSRGY", primaryExch: "PINK", currency: "USD" }), null);
+  // Round trip for other markets (US contracts are routed SMART without a listing exchange).
+  for (const symbol of ["SIX:NESN", "XETRA:SAP", "TSE:7203", "ASX:BHP", "AMS:ASML", "HKEX:700"]) {
+    const c = toIbkrContract(symbol);
+    assert.equal(fromIbkrContract(c), symbol, symbol);
+  }
 });
 
 test("day change is measured against the previous close", () => {
