@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:"
+      content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost"
     />
     <title>Portfolio · Firn AI</title>
     <link href="./output.css" rel="stylesheet" />
@@ -165,6 +165,7 @@
       </section>
     </main>
 
+    <script src="tauri-api.js"></script>
     <script src="status.js"></script>
     <script src="chartmath.js"></script>
     <script src="accountchart.js"></script>
