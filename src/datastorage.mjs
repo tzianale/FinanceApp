@@ -19,7 +19,8 @@ export default class DataStorage {
    * @param {string} name  Store file name; the demo uses its own file.
    */
   constructor(name = "config") {
-    this.store = new Store({ name });
+    // Balances and orders: readable by this user only.
+    this.store = new Store({ name, configFileMode: 0o600 });
     this.#migrateLegacyData();
   }
 

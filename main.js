@@ -1,6 +1,6 @@
 import path from "path";
 import { fileURLToPath } from "url";
-import { app, BrowserWindow, dialog, ipcMain, Notification, safeStorage, shell } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Notification, safeStorage, session, shell } from "electron";
 import AssistantHost from "./src/assistanthost.mjs";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -15,6 +15,21 @@ const isMac = process.platform === "darwin";
 const isDemo = process.env.FINANCEAPP_DEMO === "1";
 const PAGES = new Set(["index.html", "portfolio.html", "discover.html", "assistant.html", "settings.html", "about.html"]);
 const ASSETS = path.join(__dirname, "assets");
+const RENDERER = path.join(__dirname, "renderer");
+
+/** True only for the app's own pages, by full path, not just file name. */
+function isAppPage(url) {
+  try {
+    const target = new URL(url);
+    if (target.protocol !== "file:") return false;
+    const file = fileURLToPath(target);
+    // Windows paths ignore case, and a file URL's drive letter may differ from __dirname's.
+    const same = (a, b) => (process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b);
+    return PAGES.has(path.basename(file)) && same(path.dirname(file), RENDERER);
+  } catch {
+    return false;
+  }
+}
 // Electron can register login items on Windows and macOS only.
 const loginItemsSupported = process.platform === "win32" || isMac;
 
@@ -87,14 +102,13 @@ function createMainWindow() {
     if (url.startsWith("https://")) shell.openExternal(url);
     return { action: "deny" };
   });
-  win.webContents.on("will-navigate", (event, url) => {
-    const target = new URL(url);
-    const page = path.basename(target.pathname);
-    if (target.protocol !== "file:" || !PAGES.has(page)) {
-      event.preventDefault();
-      if (target.protocol === "https:") shell.openExternal(url);
-    }
-  });
+  const guardNavigation = (event, url) => {
+    if (isAppPage(url)) return;
+    event.preventDefault();
+    if (url.startsWith("https://")) shell.openExternal(url);
+  };
+  win.webContents.on("will-navigate", guardNavigation);
+  win.webContents.on("will-redirect", guardNavigation);
 
   // With the tray on, closing the window hides it so prices and alerts keep running.
   win.on("close", (event) => {
@@ -158,19 +172,27 @@ function showAlert({ symbol, kind, threshold, price, currency, dayChange }) {
 }
 
 function registerIpc() {
-  ipcMain.handle("get-state", () => ({
+  // Only the app's own pages, in a top-level frame, may call into the main process.
+  const handle = (channel, listener) =>
+    ipcMain.handle(channel, (event, ...args) => {
+      const frame = event.senderFrame;
+      if (!frame || frame.parent || !isAppPage(frame.url)) throw new Error("Blocked: not an app page.");
+      return listener(event, ...args);
+    });
+
+  handle("get-state", () => ({
     stocks: manager.getStocks(),
     status: manager.status,
     settings: manager.getSettings(),
     appPrefs: manager.getAppPrefs(),
     loginItemsSupported,
   }));
-  ipcMain.handle("set-app-prefs", (_event, changes) => setAppPrefs(changes));
-  ipcMain.handle("add-stock", (_event, symbol) => manager.addStock(symbol));
-  ipcMain.handle("remove-stock", (_event, symbol) => manager.removeStock(symbol));
-  ipcMain.handle("update-settings", (_event, changes) => manager.updateSettings(changes));
-  ipcMain.handle("get-portfolio", () => manager.getPortfolio());
-  ipcMain.handle("export-csv", async (event, kind) => {
+  handle("set-app-prefs", (_event, changes) => setAppPrefs(changes));
+  handle("add-stock", (_event, symbol) => manager.addStock(symbol));
+  handle("remove-stock", (_event, symbol) => manager.removeStock(symbol));
+  handle("update-settings", (_event, changes) => manager.updateSettings(changes));
+  handle("get-portfolio", () => manager.getPortfolio());
+  handle("export-csv", async (event, kind) => {
     const file = exportCsv(String(kind), manager.getPortfolio());
     if (!file) return { ok: false, error: "Nothing to export yet." };
     const owner = BrowserWindow.fromWebContents(event.sender);
@@ -183,22 +205,22 @@ function registerIpc() {
     await writeFile(filePath, "\uFEFF" + file.text, "utf8");
     return { ok: true, filePath };
   });
-  ipcMain.handle("set-alert", (_event, symbol, alert) => manager.setAlert(symbol, alert));
-  ipcMain.handle("get-history", (_event, symbol, range) => manager.getHistory(symbol, range));
-  ipcMain.handle("search-symbols", (_event, query) => manager.searchSymbols(query));
-  ipcMain.handle("get-trading", () => manager.getTrading());
-  ipcMain.handle("set-trading-limits", (_event, changes) => manager.setTradingLimits(changes));
+  handle("set-alert", (_event, symbol, alert) => manager.setAlert(symbol, alert));
+  handle("get-history", (_event, symbol, range) => manager.getHistory(symbol, range));
+  handle("search-symbols", (_event, query) => manager.searchSymbols(query));
+  handle("get-trading", () => manager.getTrading());
+  handle("set-trading-limits", (_event, changes) => manager.setTradingLimits(changes));
   // Only the window's Send button reaches this; the assistant has no path to it.
-  ipcMain.handle("confirm-proposal", (_event, id) => manager.confirmProposal(id));
-  ipcMain.handle("decline-proposal", (_event, id) => manager.declineProposal(id));
-  ipcMain.handle("cancel-proposal", (_event, id) => manager.cancelProposal(id));
-  ipcMain.handle("assistant-state", () => assistant.state());
-  ipcMain.handle("assistant-ask", (_event, question) => assistant.ask(question));
-  ipcMain.handle("assistant-stop", () => assistant.stop());
-  ipcMain.handle("assistant-reset", () => assistant.reset());
-  ipcMain.handle("assistant-set-key", (_event, key) => assistant.setKey(key === null ? null : String(key)));
-  ipcMain.handle("assistant-set-model", (_event, model) => assistant.setModel(String(model)));
-  ipcMain.handle("scan-market", (_event, kind, market) => manager.scanMarket(String(kind), String(market)));
+  handle("confirm-proposal", (_event, id) => manager.confirmProposal(id));
+  handle("decline-proposal", (_event, id) => manager.declineProposal(id));
+  handle("cancel-proposal", (_event, id) => manager.cancelProposal(id));
+  handle("assistant-state", () => assistant.state());
+  handle("assistant-ask", (_event, question) => assistant.ask(question));
+  handle("assistant-stop", () => assistant.stop());
+  handle("assistant-reset", () => assistant.reset());
+  handle("assistant-set-key", (_event, key) => assistant.setKey(key === null ? null : String(key)));
+  handle("assistant-set-model", (_event, model) => assistant.setModel(String(model)));
+  handle("scan-market", (_event, kind, market) => manager.scanMarket(String(kind), String(market)));
 }
 
 // The Windows installer launches the app while creating shortcuts.
@@ -208,6 +230,9 @@ if (squirrelStartup || !app.requestSingleInstanceLock()) {
   app.on("second-instance", openWindow);
 
   app.whenReady().then(() => {
+    // The pages need no camera, location, clipboard or other web permissions; notifications come from here.
+    session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
+    session.defaultSession.setPermissionCheckHandler(() => false);
     manager = new StockManager({ demo: isDemo });
     manager.on("updated", (stocks) => {
       broadcast("stock-update", stocks);
