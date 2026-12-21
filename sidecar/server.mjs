@@ -2,7 +2,7 @@
  * Firn AI backend, run by the Tauri shell as a sidecar. Replaces main.js's IPC:
  * the same handlers, reached over an authenticated localhost HTTP API.
  *
- * stdin, first line: {"token", "dataDir", "demo"}; the process exits when stdin closes.
+ * stdin, first line: {"token", "dataDir", "demo", "keychain"} (keychain: whether the OS keychain works); the process exits when stdin closes.
  * stdout: exactly one line, {"ready": true, "port": N}. Logs go to stderr.
  */
 import { createInterface } from "node:readline";
@@ -29,7 +29,7 @@ main().catch((error) => {
 // Async in a function, not at the top level: the packaged build is CommonJS.
 async function main() {
   const config = await readConfig();
-  const keyStore = memoryKeyStore();
+  const keyStore = memoryKeyStore(null, { available: config.keychain });
   const manager = new StockManager({ demo: config.demo, Store: fileStore(config.dataDir) });
   const server = createServer({ token: config.token, call });
   const emit = server.emit;
@@ -121,6 +121,11 @@ async function main() {
     // Shell-only: the shell shows the save dialog and writes the file.
     "csv-file": (kind) => exportCsv(String(kind), manager.getPortfolio()),
     "tray-state": () => trayState(),
+    // Shell-only: quitting.
+    shutdown: () => {
+      setTimeout(shutdown, 0);
+      return true;
+    },
   };
 
   async function call(method, args) {
@@ -148,10 +153,10 @@ function readConfig() {
     lines.once("line", (line) => {
       lines.close();
       try {
-        const { token, dataDir, demo } = JSON.parse(line);
+        const { token, dataDir, demo, keychain } = JSON.parse(line);
         if (typeof token !== "string" || token.length < 32) throw new Error("token missing");
         if (typeof dataDir !== "string" || !dataDir) throw new Error("dataDir missing");
-        resolve({ token, dataDir, demo: demo === true });
+        resolve({ token, dataDir, demo: demo === true, keychain: keychain !== false });
       } catch (error) {
         reject(error);
       }

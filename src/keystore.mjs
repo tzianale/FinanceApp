@@ -5,12 +5,12 @@
  */
 
 /** Keeps the key in memory only; the Tauri shell keeps it in the OS keychain and hands it over. */
-export function memoryKeyStore(initial = null) {
+export function memoryKeyStore(initial = null, { available = true } = {}) {
   let key = initial;
   return {
     get: () => key,
     set: (next) => { key = next; },
-    available: true,
+    available,
     protection: "keychain",
   };
 }
