@@ -135,7 +135,7 @@ function renderScout(result) {
 
   const picks = new Map((result.ranking?.picks ?? []).map((p, i) => [p.id, { ...p, order: i }]));
   if (result.ranking) {
-    const summary = scoutEl("div", "mt-3 border-l-4 border-fir bg-granite-50 px-4 py-3");
+    const summary = scoutEl("div", "mt-3 rounded-plate border border-granite-200 bg-granite-50 px-4 py-3");
     summary.append(scoutEl("p", "figure-label", "Claude's read"), scoutEl("p", "mt-1 max-w-prose text-[15px] text-granite-900", result.ranking.summary));
     parts.push(summary);
   } else if (result.rankError) {
