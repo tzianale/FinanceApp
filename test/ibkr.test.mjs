@@ -22,6 +22,10 @@ class FakeTws extends EventEmitter {
   reqPositions() { this.calls.push(["reqPositions"]); }
   reqAccountSummary(reqId, group, tags) { this.calls.push(["reqAccountSummary", reqId, group]); }
   reqPnL(reqId, account) { this.calls.push(["reqPnL", reqId, account]); }
+  reqPnLSingle(reqId, account, model, conId) { this.calls.push(["reqPnLSingle", reqId, account, conId]); }
+  cancelPnLSingle(reqId) { this.calls.push(["cancelPnLSingle", reqId]); }
+  reqExecutions(reqId) { this.calls.push(["reqExecutions", reqId]); }
+  reqAllOpenOrders() { this.calls.push(["reqAllOpenOrders"]); }
   reqMatchingSymbols(reqId, pattern) { this.calls.push(["reqMatchingSymbols", reqId, pattern]); }
   reqHistoricalData(reqId, contract, end, duration, barSize) {
     this.calls.push(["reqHistoricalData", reqId, contract.symbol, duration, barSize]);
@@ -57,6 +61,8 @@ test("requests delayed fallback and every symbol once TWS is ready", (t) => {
     ["reqMktData", 2, "NESN"],
     ["reqPositions"],
     ["reqAccountSummary", 4_000_000, "All"],
+    ["reqExecutions", 6_000_000],
+    ["reqAllOpenOrders"],
   ]);
   assert.equal(states.at(-1), "live");
 });
@@ -173,7 +179,7 @@ test("a closed position is removed and its prices cancelled", async (t) => {
   tws.emit(EventName.positionEnd);
   const [positions] = await portfolio;
   assert.deepEqual(positions, []);
-  assert.deepEqual(tws.calls.at(-1), ["cancelMktData", 1_000_000]);
+  assert.deepEqual(tws.calls.slice(-2), [["cancelMktData", 1_000_000], ["cancelPnLSingle", 5_000_000]]);
 });
 
 test("the feed never sends orders", () => {
@@ -292,4 +298,56 @@ test("account summary and daily P&L per account", async (t) => {
   assert.equal(a.dailyPnL, -312.4);
   assert.equal(a.realizedPnL, null, "sentinel value means unknown");
   assert.ok(!("SomethingElse" in a));
+});
+
+test("cash and exchange rate per currency from the ledger", async (t) => {
+  const { feed, tws } = makeFeed([], t);
+  tws.ready();
+  tws.emit(EventName.accountSummary, 4_000_000, "DU1", "NetLiquidation", "50000", "CHF");
+  tws.emit(EventName.accountSummary, 4_000_000, "DU1", "CashBalance", "1200.5", "USD");
+  tws.emit(EventName.accountSummary, 4_000_000, "DU1", "CashBalance", "800", "CHF");
+  tws.emit(EventName.accountSummary, 4_000_000, "DU1", "CashBalance", "1874.95", "BASE");
+  tws.emit(EventName.accountSummary, 4_000_000, "DU1", "ExchangeRate", "0.8912", "USD");
+  const [accounts] = await once(feed, "account");
+  const a = accounts.find((x) => x.id === "DU1");
+  assert.equal(a.currency, "CHF", "ledger rows don't change the base currency");
+  assert.deepEqual(a.cashByCurrency, { USD: 1200.5, CHF: 800 });
+  assert.deepEqual(a.rates, { USD: 0.8912 });
+});
+
+test("daily P&L per position, cancelled when the position closes", async (t) => {
+  const { feed, tws } = makeFeed([], t);
+  tws.ready();
+  const contract = { conId: 265598, symbol: "AAPL", localSymbol: "AAPL", secType: "STK", currency: "USD", exchange: "NASDAQ" };
+  tws.emit(EventName.position, "DU1", contract, 10, 150);
+  const req = tws.calls.find(([n]) => n === "reqPnLSingle");
+  assert.deepEqual(req, ["reqPnLSingle", 5_000_000, "DU1", 265598]);
+  tws.emit(EventName.pnlSingle, 5_000_000, 10, 12.5, 300, Number.MAX_VALUE, 2312.5);
+  const [positions] = await once(feed, "portfolio");
+  assert.equal(positions[0].dailyPnL, 12.5);
+  assert.equal(positions[0].pnlValue, 2312.5);
+  tws.emit(EventName.position, "DU1", contract, 0, 150);
+  assert.ok(tws.calls.some(([n, id]) => n === "cancelPnLSingle" && id === 5_000_000));
+});
+
+test("recent trades with commissions, and open orders", async (t) => {
+  const { feed, tws } = makeFeed([], t);
+  tws.ready();
+  const contract = { symbol: "NESN", localSymbol: "NESN", secType: "STK", currency: "CHF" };
+  tws.emit(EventName.execDetails, 6_000_000, contract, { execId: "x1", permId: 5, time: "20261221 10:15:00 Europe/Zurich", side: "BOT", shares: 20, price: 80.1, acctNumber: "DU1" });
+  tws.emit(EventName.commissionReport, { execId: "x1", commission: 5, currency: "CHF", realizedPNL: Number.MAX_VALUE });
+  tws.emit(EventName.execDetailsEnd, 6_000_000);
+  tws.emit(EventName.openOrder, 0, contract, { permId: 8, action: "SELL", totalQuantity: 20, orderType: "LMT", lmtPrice: 92, auxPrice: 0, tif: "GTC", account: "DU1" }, { status: "Submitted" });
+  tws.emit(EventName.openOrderEnd);
+  const [activity] = await once(feed, "activity");
+  assert.equal(activity.trades.length, 1);
+  assert.equal(activity.trades[0].commission, 5);
+  assert.equal(activity.trades[0].time, Date.UTC(2026, 11, 21, 9, 15, 0));
+  assert.equal(activity.orders.length, 1);
+  assert.equal(activity.orders[0].side, "sell");
+
+  // Filled: the order leaves the list.
+  tws.emit(EventName.orderStatus, 0, "Filled", 20, 0, 92, 8);
+  const [after] = await once(feed, "activity");
+  assert.equal(after.orders.length, 0);
 });

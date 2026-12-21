@@ -25,6 +25,20 @@ const DEMO_POSITIONS = [
   { symbol: "SIX:UBSG", quantity: 150, avgCost: 21.8 },
 ];
 
+// Made-up recent trades and resting orders, relative to now.
+const HOUR = 3_600_000;
+const DEMO_TRADES = [
+  { symbol: "NVDA", side: "buy", shares: 10, price: 127.85, hoursAgo: 1.5, commission: 1.0, realizedPnL: null },
+  { symbol: "SIX:UBSG", side: "sell", shares: 50, price: 26.9, hoursAgo: 4, commission: 5.0, realizedPnL: 252.5 },
+  { symbol: "AAPL", side: "buy", shares: 5, price: 226.1, hoursAgo: 27, commission: 1.0, realizedPnL: null },
+];
+const DEMO_ORDERS = [
+  { symbol: "AAPL", side: "buy", quantity: 5, type: "LMT", limit: 215, stop: null, tif: "GTC", status: "Submitted" },
+  { symbol: "NVDA", side: "sell", quantity: 20, type: "STP", limit: null, stop: 112, tif: "GTC", status: "Submitted" },
+  { symbol: "SIX:NESN", side: "sell", quantity: 30, type: "LMT", limit: 92, stop: null, tif: "DAY", status: "PreSubmitted" },
+];
+const CHF_IN_USD = 1.12;
+
 const currencyOf = (symbol) => IBKR_MARKETS[symbol.includes(":") ? symbol.split(":")[0] : ""]?.currency ?? "USD";
 
 /**
@@ -43,6 +57,10 @@ export default class DemoFeed extends PriceFeed {
   }
 
   get supportsHistory() {
+    return true;
+  }
+
+  get supportsActivity() {
     return true;
   }
 
@@ -106,8 +124,27 @@ export default class DemoFeed extends PriceFeed {
         multiplier: 1,
         price: this.#price(p.symbol),
         delayed: false,
+        dailyPnL: (this.#price(p.symbol) - this.#prevClose(p.symbol)) * p.quantity,
+        pnlValue: this.#price(p.symbol) * p.quantity,
       }))
     );
+    this.#emitActivity();
+  }
+
+  #emitActivity() {
+    if (!this.activityStart) this.activityStart = Date.now();
+    const local = (symbol) => symbol.replace(/^.*:/, "");
+    this.emit("activity", {
+      trades: DEMO_TRADES.map((t, i) => ({
+        key: `demo-trade-${i}`, account: "DEMO", symbol: local(t.symbol), secType: "STK", currency: currencyOf(t.symbol),
+        side: t.side, shares: t.shares, price: t.price, time: this.activityStart - t.hoursAgo * HOUR, fills: 1,
+        commission: t.commission, commissionCurrency: currencyOf(t.symbol), realizedPnL: t.realizedPnL,
+      })),
+      orders: DEMO_ORDERS.map((o, i) => ({
+        key: `demo-order-${i}`, account: "DEMO", symbol: local(o.symbol), secType: "STK", currency: currencyOf(o.symbol),
+        side: o.side, quantity: o.quantity, filled: 0, type: o.type, limit: o.limit, stop: o.stop, tif: o.tif, status: o.status,
+      })),
+    });
   }
 
   #emitDetails() {
@@ -133,7 +170,7 @@ export default class DemoFeed extends PriceFeed {
 
   #emitAccount() {
     // The account's base currency is USD; convert the Swiss positions at a fixed demo rate.
-    const usd = (symbol, amount) => amount * (currencyOf(symbol) === "CHF" ? 1.12 : 1);
+    const usd = (symbol, amount) => amount * (currencyOf(symbol) === "CHF" ? CHF_IN_USD : 1);
     const value = DEMO_POSITIONS.reduce((sum, p) => sum + usd(p.symbol, this.#price(p.symbol) * p.quantity), 0);
     const daily = DEMO_POSITIONS.reduce(
       (sum, p) => sum + usd(p.symbol, (this.#price(p.symbol) - this.#prevClose(p.symbol)) * p.quantity),
@@ -141,7 +178,8 @@ export default class DemoFeed extends PriceFeed {
     );
     this.emit("account", [{
       id: "DEMO", currency: "USD",
-      netLiquidation: value + 8420.15, cash: 8420.15, buyingPower: 33680.6, availableFunds: 8420.15,
+      netLiquidation: value + 8420.15, cash: 8420.15,
+      cashByCurrency: { USD: 5210.15, CHF: 3210 / CHF_IN_USD }, rates: { CHF: CHF_IN_USD }, buyingPower: 33680.6, availableFunds: 8420.15,
       grossPositionValue: value, excessLiquidity: 8420.15,
       dailyPnL: daily, unrealizedPnL: null, realizedPnL: 0,
     }]);

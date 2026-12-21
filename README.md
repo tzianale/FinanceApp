@@ -17,7 +17,7 @@ Get the latest version from [Releases](https://github.com/tzianale/FinanceApp/re
 - **Live prices** from IBKR for US stocks and SIX, LSE, Xetra, Euronext, Milan, Tokyo, Hong Kong, ASX and Toronto
 - **Symbol search:** type a company name and pick the listing
 - **Charts** from 1 day to 5 years, with bid/ask, day and 52-week range, and dividends
-- **Portfolio:** net liquidation, today's P/L, cash, buying power, and every position with unrealized P/L
+- **Portfolio:** net liquidation, cash per currency, buying power, today's P/L per position, totals in your base currency, open orders and recent trades with commissions
 - **Price alerts** as desktop notifications
 - **Tray icon** with your watchlist; closing the window keeps prices and alerts running
 - Delayed prices without a market data subscription, clearly marked

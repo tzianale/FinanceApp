@@ -53,6 +53,7 @@
               <th scope="col" class="px-4 py-2.5">Quantity</th>
               <th scope="col" class="px-4 py-2.5">Avg cost</th>
               <th scope="col" class="px-4 py-2.5">Price</th>
+              <th scope="col" class="px-4 py-2.5">Today</th>
               <th scope="col" class="px-4 py-2.5">Market value</th>
               <th scope="col" class="px-4 py-2.5">Unrealized P/L</th>
             </tr>
@@ -60,7 +61,56 @@
           <tbody id="positions" class="divide-y divide-granite-200"></tbody>
         </table>
       </div>
-      <p class="mt-3 text-xs text-slate-600">Read-only. Positions come from your IBKR account; prices refresh every few seconds.</p>
+      <p class="mt-3 text-xs text-granite-600">Positions come from your IBKR account; prices refresh every few seconds.</p>
+
+      <section id="orders-section" class="mt-10 hidden" aria-labelledby="orders-title">
+        <div class="mb-3 flex flex-wrap items-baseline justify-between gap-x-4">
+          <h2 id="orders-title" class="font-display text-xl font-semibold text-granite-900">Open orders</h2>
+          <p class="text-xs text-granite-600">Read-only. Change or cancel orders in TWS.</p>
+        </div>
+        <p id="orders-empty" class="panel hidden text-granite-600">No open orders.</p>
+        <div id="orders-wrap" class="board overflow-x-auto">
+          <table class="w-full text-right tabular-nums">
+            <caption class="sr-only">Open orders</caption>
+            <thead class="border-b border-granite-200 bg-granite-50 font-display text-xs font-semibold uppercase tracking-[0.08em] text-granite-600">
+              <tr>
+                <th scope="col" class="px-4 py-2.5 text-left">Stock</th>
+                <th scope="col" class="px-4 py-2.5 text-left">Side</th>
+                <th scope="col" class="px-4 py-2.5">Quantity</th>
+                <th scope="col" class="px-4 py-2.5 text-left">Order</th>
+                <th scope="col" class="px-4 py-2.5 text-left">Valid</th>
+                <th scope="col" class="px-4 py-2.5 text-left">Status</th>
+              </tr>
+            </thead>
+            <tbody id="orders" class="divide-y divide-granite-200"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="trades-section" class="mt-10 hidden" aria-labelledby="trades-title">
+        <div class="mb-3 flex flex-wrap items-baseline justify-between gap-x-4">
+          <h2 id="trades-title" class="font-display text-xl font-semibold text-granite-900">Recent trades</h2>
+          <p class="text-xs text-granite-600">IBKR gives apps only your latest trades, not the full history.</p>
+        </div>
+        <p id="trades-empty" class="panel hidden text-granite-600">No trades recently.</p>
+        <div id="trades-wrap" class="board overflow-x-auto">
+          <table class="w-full text-right tabular-nums">
+            <caption class="sr-only">Recent trades</caption>
+            <thead class="border-b border-granite-200 bg-granite-50 font-display text-xs font-semibold uppercase tracking-[0.08em] text-granite-600">
+              <tr>
+                <th scope="col" class="px-4 py-2.5 text-left">Time</th>
+                <th scope="col" class="px-4 py-2.5 text-left">Stock</th>
+                <th scope="col" class="px-4 py-2.5 text-left">Side</th>
+                <th scope="col" class="px-4 py-2.5">Quantity</th>
+                <th scope="col" class="px-4 py-2.5">Price</th>
+                <th scope="col" class="px-4 py-2.5">Commission</th>
+                <th scope="col" class="px-4 py-2.5">Realized P/L</th>
+              </tr>
+            </thead>
+            <tbody id="trades" class="divide-y divide-granite-200"></tbody>
+          </table>
+        </div>
+      </section>
     </main>
 
     <script src="status.js"></script>

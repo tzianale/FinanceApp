@@ -5,6 +5,9 @@ import DataStorage from "./datastorage.mjs";
 import Stock from "./stock.mjs";
 import { SYMBOL_PATTERN, normalizeSymbol } from "./symbol.mjs";
 import { buildPortfolio } from "./portfolio.mjs";
+import { describeOrderType, describeOrderStatus } from "./activity.mjs";
+
+const priceText = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 4 });
 import { RANGES } from "./history.mjs";
 
 const SAVE_INTERVAL_MS = 30000;
@@ -36,6 +39,7 @@ export default class StockManager extends EventEmitter {
     this.rawPositions = null; // null until the feed has sent positions
     this.historyCache = new Map(); // "symbol|range" -> { at, bars }
     this.accounts = null; // account balances and daily P&L, once the feed sends them
+    this.activity = null; // { trades, orders }, once the feed sends them
   }
 
   start() {
@@ -175,10 +179,20 @@ export default class StockManager extends EventEmitter {
   getPortfolio() {
     const supported = Boolean(this.feed?.supportsPortfolio);
     const accounts = this.accounts ?? [];
+    const activity = {
+      supported: Boolean(this.feed?.supportsActivity),
+      loaded: this.activity !== null,
+      trades: this.activity?.trades ?? [],
+      orders: (this.activity?.orders ?? []).map((o) => ({
+        ...o,
+        orderText: describeOrderType(o, (v) => priceText.format(v)),
+        statusText: describeOrderStatus(o.status),
+      })),
+    };
     if (!supported || this.rawPositions === null) {
-      return { supported, loaded: false, demo: this.demo, positions: [], totals: [], accounts };
+      return { supported, loaded: false, demo: this.demo, positions: [], totals: [], baseTotal: null, accounts, activity };
     }
-    return { supported, loaded: true, demo: this.demo, accounts, ...buildPortfolio(this.rawPositions) };
+    return { supported, loaded: true, demo: this.demo, accounts, activity, ...buildPortfolio(this.rawPositions, accounts) };
   }
 
   getStocks() {
@@ -195,6 +209,7 @@ export default class StockManager extends EventEmitter {
     this.feed = this.demo ? new DemoFeed({}, symbols) : new IbkrFeed(settings.ibkr, symbols);
     this.rawPositions = null;
     this.accounts = null;
+    this.activity = null;
     this.historyCache.clear();
     this.emit("portfolio", this.getPortfolio());
 
@@ -226,6 +241,10 @@ export default class StockManager extends EventEmitter {
     this.feed.on("account", (accounts) => {
       this.accounts = accounts;
       if (this.rawPositions !== null) this.emit("portfolio", this.getPortfolio());
+    });
+    this.feed.on("activity", (activity) => {
+      this.activity = activity;
+      this.emit("portfolio", this.getPortfolio());
     });
     this.feed.on("portfolio", (positions) => {
       this.rawPositions = positions;

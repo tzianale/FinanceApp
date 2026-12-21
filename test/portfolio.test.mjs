@@ -47,3 +47,28 @@ test("totals are per currency and sorted by size", () => {
   assert.equal(chf.pnl, -100);
   assert.equal(totals[0].currency, "USD");
 });
+
+import { totalInBase } from "../src/portfolio.mjs";
+
+test("today's P/L per position, in the position's currency when IBKR's value matches", () => {
+  const p = valuePosition({ ...base, quantity: 10, avgCost: 150, price: 165, dailyPnL: 15, pnlValue: 1650 });
+  assert.equal(p.dayPnL, 15);
+  assert.ok(Math.abs(p.dayPct - (15 / 1635) * 100) < 1e-9);
+  assert.equal(p.dayInBase, false);
+  const inChf = valuePosition({ ...base, quantity: 10, avgCost: 150, price: 165, dailyPnL: 13, pnlValue: 1460 });
+  assert.equal(inChf.dayInBase, true, "IBKR's value is in another currency");
+});
+
+test("total in base currency uses IBKR's exchange rates", () => {
+  const { totals } = buildPortfolio([
+    { ...base, key: "a", quantity: 10, avgCost: 100, price: 110, dailyPnL: 5, pnlValue: 1100 },
+    { ...base, key: "b", symbol: "NESN", currency: "CHF", quantity: 10, avgCost: 80, price: 90, dailyPnL: -2, pnlValue: 900 },
+  ]);
+  const total = totalInBase(totals, [{ id: "U1", currency: "CHF", rates: { USD: 0.9 } }]);
+  assert.equal(total.currency, "CHF");
+  assert.equal(total.marketValue, 1100 * 0.9 + 900);
+  assert.equal(total.pnl, 100 * 0.9 + 100);
+  assert.equal(total.dayPnL, 5 * 0.9 - 2);
+  assert.equal(totalInBase(totals, [{ id: "U1", currency: "CHF", rates: {} }]), null, "missing rate: no partial total");
+  assert.equal(totalInBase(totals, [{ id: "U1", currency: "CHF" }, { id: "U2", currency: "USD" }]), null);
+});

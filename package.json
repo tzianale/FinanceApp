@@ -1,7 +1,7 @@
 {
   "name": "financeapp",
   "productName": "Finance App",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "description": "Desktop stock watchlist, portfolio and price charts with live data from Interactive Brokers",
   "type": "module",
   "main": "main.js",

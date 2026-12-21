@@ -8,6 +8,14 @@ const els = {
   totals: document.getElementById("totals"),
   tableWrap: document.getElementById("table-wrap"),
   positions: document.getElementById("positions"),
+  ordersSection: document.getElementById("orders-section"),
+  ordersWrap: document.getElementById("orders-wrap"),
+  ordersEmpty: document.getElementById("orders-empty"),
+  orders: document.getElementById("orders"),
+  tradesSection: document.getElementById("trades-section"),
+  tradesWrap: document.getElementById("trades-wrap"),
+  tradesEmpty: document.getElementById("trades-empty"),
+  trades: document.getElementById("trades"),
 };
 
 const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 4 });
@@ -31,20 +39,30 @@ function showNotice(title, text) {
   els.accounts.textContent = "";
 }
 
-function renderTotals(totals) {
-  els.totals.classList.toggle("hidden", !totals.length);
-  els.totals.replaceChildren(
-    ...totals.map((t) => {
-      const cell = el("div", "px-5 py-4");
-      cell.append(el("p", "figure-label", `Positions in ${t.currency}`));
-      cell.append(el("p", "mt-1 font-display text-2xl font-semibold tabular-nums text-granite-900", `${money.format(t.marketValue)} ${t.currency}`));
-      const pnl = el("p", `font-display text-sm font-semibold tabular-nums ${tone(t.pnl)}`);
-      pnl.textContent = `${signed(t.pnl)} ${t.currency}` + (t.pnlPct !== null ? ` (${signed(t.pnlPct)}%)` : "") + " unrealized";
-      cell.append(pnl);
-      if (t.missing) cell.append(el("p", "mt-1 text-xs text-granite-600", `${t.missing} without a price yet`));
-      return cell;
-    })
-  );
+function totalCell(title, t) {
+  const cell = el("div", "px-5 py-4");
+  cell.append(el("p", "figure-label", title));
+  cell.append(el("p", "mt-1 font-display text-2xl font-semibold tabular-nums text-granite-900", `${money.format(t.marketValue)} ${t.currency}`));
+  if (t.dayPnL !== null && t.dayPnL !== undefined) {
+    cell.append(el("p", `font-display text-sm font-semibold tabular-nums ${tone(t.dayPnL)}`, `${signed(t.dayPnL)} ${t.currency} today`));
+  }
+  const pnl = el("p", `font-display text-sm font-semibold tabular-nums ${tone(t.pnl)}`);
+  pnl.textContent = `${signed(t.pnl)} ${t.currency}` + (t.pnlPct !== null ? ` (${signed(t.pnlPct)}%)` : "") + " unrealized";
+  cell.append(pnl);
+  if (t.missing) cell.append(el("p", "mt-1 text-xs text-granite-600", `${t.missing} without a price yet`));
+  return cell;
+}
+
+function renderTotals(totals, baseTotal) {
+  const cells = totals.map((t) => totalCell(`Positions in ${t.currency}`, t));
+  // With several currencies, lead with everything converted to the base currency.
+  if (baseTotal && totals.length > 1) {
+    const all = totalCell(`All positions in ${baseTotal.currency}`, baseTotal);
+    all.classList.add("bg-granite-50");
+    cells.unshift(all);
+  }
+  els.totals.classList.toggle("hidden", !cells.length);
+  els.totals.replaceChildren(...cells);
 }
 
 function renderRow(p, showAccount) {
@@ -60,6 +78,16 @@ function renderRow(p, showAccount) {
 
   const price = p.price !== null ? money.format(p.price) : "–";
   const value = p.marketValue !== null ? money.format(p.marketValue) : "–";
+  // Today's change; IBKR sometimes reports it in the account's base currency.
+  const dayCell = el("td", `px-4 py-3 font-display font-semibold ${p.dayPnL !== null ? tone(p.dayPnL) : "text-granite-600"}`);
+  if (p.dayPnL !== null) {
+    const base = baseCurrency.get(p.account);
+    dayCell.append(el("span", "block", signed(p.dayPnL) + (p.dayInBase && base ? ` ${base}` : "")));
+    if (p.dayPct !== null) dayCell.append(el("span", "block text-xs", `${signed(p.dayPct)}%`));
+  } else {
+    dayCell.textContent = "–";
+  }
+
   const pnlCell = el("td", `px-4 py-3 font-display font-semibold ${p.pnl !== null ? tone(p.pnl) : "text-slate-600"}`);
   if (p.pnl !== null) {
     pnlCell.append(el("span", "block", signed(p.pnl)));
@@ -73,11 +101,25 @@ function renderRow(p, showAccount) {
     el("td", "px-4 py-3", number.format(p.quantity)),
     el("td", "px-4 py-3 text-slate-700", money.format(p.multiplier > 1 ? p.avgCost / p.multiplier : p.avgCost)),
     el("td", "px-4 py-3 text-slate-900", price),
+    dayCell,
     el("td", "px-4 py-3 text-slate-900", value),
     pnlCell
   );
   return tr;
 }
+
+/** "USD 5,210.15 · CHF 2,866.07" when the account holds more than one currency. */
+function cashNote(account) {
+  const entries = Object.entries(account.cashByCurrency ?? {}).filter(([, v]) => Number.isFinite(v) && v !== 0);
+  if (entries.length < 2 && (entries.length === 0 || entries[0][0] === account.currency)) return null;
+  return entries
+    .sort((x, y) => Math.abs(y[1]) - Math.abs(x[1]))
+    .map(([cur, v]) => `${cur} ${money.format(v)}`)
+    .join(" · ");
+}
+
+// Account id -> base currency, for amounts IBKR reports in the base currency.
+const baseCurrency = new Map();
 
 /** Balances and today's P/L for each account, on one fir-green band above the positions. */
 function renderAccounts(accounts) {
@@ -107,7 +149,7 @@ function renderAccounts(accounts) {
           Number.isFinite(a.dailyPnL) ? pnlTone(a.dailyPnL) : undefined,
           Number.isFinite(a.realizedPnL) && a.realizedPnL !== 0 ? `${signed(a.realizedPnL)}${cur} realized` : null
         ),
-        figure("Cash", fmt(a.cash)),
+        figure("Cash", fmt(a.cash), undefined, cashNote(a)),
         figure("Buying power", fmt(a.buyingPower))
       );
       band.append(grid);
@@ -116,7 +158,87 @@ function renderAccounts(accounts) {
   );
 }
 
+const timeFormat = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
+const dayTimeFormat = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+
+function when(time) {
+  if (time === null) return "–";
+  const d = new Date(time);
+  return d.toDateString() === new Date().toDateString() ? `Today ${timeFormat.format(d)}` : dayTimeFormat.format(d);
+}
+
+function sidePill(side, past) {
+  const word = side === "sell" ? (past ? "Sold" : "Sell") : past ? "Bought" : "Buy";
+  return el("span", "pill border border-granite-300 text-granite-800", word);
+}
+
+function stockCell(item, showAccount) {
+  const th = el("th", "px-4 py-3 text-left font-normal");
+  th.scope = "row";
+  th.append(el("span", "font-display text-[17px] font-semibold text-granite-900", item.symbol));
+  const meta = [item.secType && item.secType !== "STK" ? item.secType : null, item.currency, showAccount ? item.account : null].filter(Boolean);
+  th.append(el("span", "block text-xs text-granite-600", meta.join(" · ")));
+  return th;
+}
+
+function renderActivity(activity, showAccount) {
+  const show = Boolean(activity?.supported && activity.loaded);
+  els.ordersSection.classList.toggle("hidden", !show);
+  els.tradesSection.classList.toggle("hidden", !show);
+  if (!show) return;
+
+  const { orders, trades } = activity;
+  els.ordersEmpty.classList.toggle("hidden", orders.length > 0);
+  els.ordersWrap.classList.toggle("hidden", orders.length === 0);
+  els.orders.replaceChildren(
+    ...orders.map((o) => {
+      const tr = el("tr", "transition-colors hover:bg-granite-50");
+      const side = el("td", "px-4 py-3 text-left");
+      side.append(sidePill(o.side, false));
+      const qty = o.filled ? `${number.format(o.filled)} of ${number.format(o.quantity)}` : number.format(o.quantity);
+      const status = el("td", "px-4 py-3 text-left");
+      const working = o.status === "Submitted";
+      const lamp = el("span", `lamp ${working ? "lamp-on" : "lamp-off"} mr-2 inline-block align-middle`);
+      lamp.setAttribute("aria-hidden", "true");
+      status.append(lamp, el("span", "font-display font-semibold text-granite-800", o.statusText));
+      tr.append(
+        stockCell(o, showAccount),
+        side,
+        el("td", "px-4 py-3 text-granite-900", qty),
+        el("td", "px-4 py-3 text-left text-granite-900", o.orderText),
+        el("td", "px-4 py-3 text-left text-granite-700", o.tif === "GTC" ? "Until cancelled" : o.tif === "DAY" ? "Today" : o.tif),
+        status
+      );
+      return tr;
+    })
+  );
+
+  els.tradesEmpty.classList.toggle("hidden", trades.length > 0);
+  els.tradesWrap.classList.toggle("hidden", trades.length === 0);
+  els.trades.replaceChildren(
+    ...trades.map((t) => {
+      const tr = el("tr", "transition-colors hover:bg-granite-50");
+      const side = el("td", "px-4 py-3 text-left");
+      side.append(sidePill(t.side, true));
+      const commission = t.commission !== null ? `${money.format(t.commission)} ${t.commissionCurrency ?? ""}`.trim() : "–";
+      tr.append(
+        el("td", "px-4 py-3 text-left text-granite-700", when(t.time)),
+        stockCell(t, showAccount),
+        side,
+        el("td", "px-4 py-3 text-granite-900", number.format(t.shares)),
+        el("td", "px-4 py-3 text-granite-900", t.price !== null ? money.format(t.price) : "–"),
+        el("td", "px-4 py-3 text-granite-700", commission),
+        el("td", `px-4 py-3 font-display font-semibold ${t.realizedPnL !== null ? tone(t.realizedPnL) : "text-granite-600"}`, t.realizedPnL !== null ? signed(t.realizedPnL) : "–")
+      );
+      return tr;
+    })
+  );
+}
+
 function render(portfolio) {
+  baseCurrency.clear();
+  for (const a of portfolio.accounts ?? []) if (a.currency) baseCurrency.set(a.id, a.currency);
+  renderActivity(portfolio.activity, (portfolio.accounts ?? []).length > 1);
   renderAccounts(portfolio.accounts);
   if (!portfolio.supported) {
     showNotice("Portfolio needs Interactive Brokers", "Switch the price feed to IBKR in Settings to see your positions.");
@@ -139,7 +261,7 @@ function render(portfolio) {
     : accounts.length === 1
       ? `Account ${accounts[0]}`
       : `${accounts.length} accounts`;
-  renderTotals(portfolio.totals);
+  renderTotals(portfolio.totals, portfolio.baseTotal);
   els.positions.replaceChildren(...portfolio.positions.map((p) => renderRow(p, accounts.length > 1)));
 }
 

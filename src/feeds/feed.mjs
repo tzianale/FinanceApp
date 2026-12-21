@@ -14,6 +14,7 @@ const MAX_RECONNECT_DELAY_MS = 60000;
  *  - "symbol-error" ({ symbol, message })
  *  - "reference" ({ symbol, prevClose })  previous session's closing price
  *  - "portfolio" (positions[])  only feeds with supportsPortfolio
+ *  - "activity" ({ trades, orders })  only feeds with supportsActivity
  *  - "details" ({ [symbol]: { bid, ask, dayHigh, dayLow, dayOpen, high52, low52, dividends } })
  *  - "account" ([{ id, currency, netLiquidation, cash, buyingPower, dailyPnL, ... }])
  */
@@ -58,6 +59,11 @@ export default class PriceFeed extends EventEmitter {
   }
 
   /** Whether this feed can report account balances and daily P&L. */
+  /** Recent trades and open orders ("activity" events). */
+  get supportsActivity() {
+    return false;
+  }
+
   get supportsAccount() {
     return false;
   }

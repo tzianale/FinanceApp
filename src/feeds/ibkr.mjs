@@ -2,12 +2,17 @@ import { IBApi, EventName, IBApiTickType as TickType } from "@stoqey/ib";
 import PriceFeed from "./feed.mjs";
 import { toIbkrContract, fromIbkrContract, marketName } from "../symbol.mjs";
 import { RANGES, parseIbkrTime, cleanBars } from "../history.mjs";
+import { executionView, buildTrades, orderView, isFinishedOrder } from "../activity.mjs";
 
 // Position price requests use their own id range so they never clash with the watchlist's.
 const POSITION_REQ_BASE = 1_000_000;
 const HISTORY_REQ_BASE = 2_000_000;
 const SEARCH_REQ_BASE = 3_000_000;
 const ACCOUNT_REQ_BASE = 4_000_000;
+const PNL_SINGLE_REQ_BASE = 5_000_000;
+const EXEC_REQ_BASE = 6_000_000;
+// Trades placed in TWS aren't pushed to other API clients, so ask again now and then.
+const ACTIVITY_REFRESH_MS = 60_000;
 const HISTORY_TIMEOUT_MS = 30_000;
 const SEARCH_TIMEOUT_MS = 10_000;
 // IBKR allows one symbol search per second.
@@ -15,7 +20,8 @@ const SEARCH_MIN_GAP_MS = 1_000;
 
 // Extra data with each quote: 165 = 52-week high/low, 456 = IB dividends.
 const GENERIC_TICKS = "165,456";
-const ACCOUNT_TAGS = "NetLiquidation,TotalCashValue,BuyingPower,AvailableFunds,GrossPositionValue,ExcessLiquidity";
+// $LEDGER:ALL adds cash and the exchange rate to the base currency, per currency.
+const ACCOUNT_TAGS = "NetLiquidation,TotalCashValue,BuyingPower,AvailableFunds,GrossPositionValue,ExcessLiquidity,$LEDGER:ALL";
 const ACCOUNT_FIELDS = {
   NetLiquidation: "netLiquidation",
   TotalCashValue: "cash",
@@ -90,6 +96,15 @@ export default class IbkrFeed extends PriceFeed {
     this.pnlReqs = new Map(); // reqId -> account id
     this.accountDirty = false;
     this.portfolioDirty = false;
+    this.pnlSingleReqs = new Map(); // reqId -> position key
+    this.nextPnlSingleReqId = PNL_SINGLE_REQ_BASE;
+    this.nextExecReqId = EXEC_REQ_BASE;
+    this.executions = new Map(); // execId -> executionView
+    this.commissions = new Map(); // execId -> commission report
+    this.orders = new Map(); // order key -> orderView
+    this.pendingOrders = null; // collects a fresh list while reqAllOpenOrders runs
+    this.activityDirty = false;
+    this.activityTimer = null;
   }
 
   get supportsPortfolio() {
@@ -97,6 +112,10 @@ export default class IbkrFeed extends PriceFeed {
   }
 
   get supportsHistory() {
+    return true;
+  }
+
+  get supportsActivity() {
     return true;
   }
 
@@ -181,6 +200,9 @@ export default class IbkrFeed extends PriceFeed {
       this.symbols.forEach((symbol) => this.#request(symbol));
       ib.reqPositions();
       ib.reqAccountSummary(ACCOUNT_REQ_BASE, "All", ACCOUNT_TAGS);
+      this.#refreshActivity();
+      clearInterval(this.activityTimer);
+      this.activityTimer = setInterval(() => this.#refreshActivity(), ACTIVITY_REFRESH_MS);
       this.startFlushing();
     });
 
@@ -197,7 +219,16 @@ export default class IbkrFeed extends PriceFeed {
     });
 
     ib.on(EventName.accountSummary, (reqId, account, tag, value, currency) => {
-      if (this.ib !== ib || !ACCOUNT_FIELDS[tag]) return;
+      if (this.ib !== ib) return;
+      // Ledger rows, one per currency (plus "BASE", the sum, which is skipped).
+      if ((tag === "CashBalance" || tag === "ExchangeRate") && currency && currency !== "BASE") {
+        const entry = this.#account(account);
+        const field = tag === "CashBalance" ? "cashByCurrency" : "rates";
+        entry[field] = { ...entry[field], [currency]: Number(value) };
+        this.accountDirty = true;
+        return;
+      }
+      if (!ACCOUNT_FIELDS[tag]) return;
       const entry = this.#account(account);
       entry[ACCOUNT_FIELDS[tag]] = Number(value);
       if (currency) entry.currency = currency;
@@ -215,6 +246,69 @@ export default class IbkrFeed extends PriceFeed {
       entry.unrealizedPnL = clean(unrealizedPnL);
       entry.realizedPnL = clean(realizedPnL);
       this.accountDirty = true;
+    });
+
+    ib.on(EventName.pnlSingle, (reqId, pos, dailyPnL, unrealizedPnL, realizedPnL, value) => {
+      if (this.ib !== ib) return;
+      const position = this.positions.get(this.pnlSingleReqs.get(reqId));
+      if (!position) return;
+      const clean = (v) => (Number.isFinite(v) && Math.abs(v) < 1e300 ? v : null);
+      position.dailyPnL = clean(dailyPnL);
+      position.pnlValue = clean(value);
+      this.portfolioDirty = true;
+    });
+
+    // Executions arrive for our requests and, live, with reqId -1.
+    ib.on(EventName.execDetails, (reqId, contract, exec) => {
+      if (this.ib !== ib || !exec?.execId) return;
+      this.executions.set(exec.execId, executionView(contract, exec));
+      this.activityDirty = true;
+    });
+
+    ib.on(EventName.execDetailsEnd, () => {
+      if (this.ib !== ib) return;
+      this.activityDirty = true;
+    });
+
+    ib.on(EventName.commissionReport, (report) => {
+      if (this.ib !== ib || !report?.execId) return;
+      this.commissions.set(report.execId, report);
+      this.activityDirty = true;
+    });
+
+    ib.on(EventName.openOrder, (orderId, contract, order, orderState) => {
+      if (this.ib !== ib) return;
+      const view = orderView(contract, order, orderState);
+      const key = order.permId ? `perm:${order.permId}` : `order:${orderId}`;
+      if (view) {
+        this.orders.set(key, view);
+        this.pendingOrders?.set(key, view);
+      } else {
+        this.orders.delete(key);
+        this.pendingOrders?.delete(key);
+      }
+      this.activityDirty = true;
+    });
+
+    ib.on(EventName.openOrderEnd, () => {
+      if (this.ib !== ib || !this.pendingOrders) return;
+      // Orders missing from the fresh list were filled or cancelled meanwhile.
+      this.orders = this.pendingOrders;
+      this.pendingOrders = null;
+      this.activityDirty = true;
+    });
+
+    ib.on(EventName.orderStatus, (orderId, status, filled, remaining, avgFillPrice, permId) => {
+      if (this.ib !== ib) return;
+      const key = permId ? `perm:${permId}` : `order:${orderId}`;
+      const order = this.orders.get(key);
+      if (!order) return;
+      if (isFinishedOrder(status)) this.orders.delete(key);
+      else {
+        order.status = status;
+        order.filled = Number(filled) || 0;
+      }
+      this.activityDirty = true;
     });
 
     ib.on(EventName.symbolSamples, (reqId, descriptions) => {
@@ -302,6 +396,14 @@ export default class IbkrFeed extends PriceFeed {
     this.ib.reqMktData(reqId, contract, GENERIC_TICKS, false, false);
   }
 
+  /** Asks for recent executions and every open order of the account. */
+  #refreshActivity() {
+    if (!this.ready) return;
+    this.ib.reqExecutions(this.nextExecReqId++, {});
+    this.pendingOrders = new Map();
+    this.ib.reqAllOpenOrders();
+  }
+
   #account(id) {
     if (!this.accounts.has(id)) this.accounts.set(id, { id });
     return this.accounts.get(id);
@@ -328,6 +430,13 @@ export default class IbkrFeed extends PriceFeed {
       this.portfolioDirty = false;
       this.emit("portfolio", [...this.positions.values()].map((p) => ({ ...p })));
     }
+    if (this.activityDirty) {
+      this.activityDirty = false;
+      this.emit("activity", {
+        trades: buildTrades(this.executions.values(), this.commissions),
+        orders: [...this.orders.values()].map((o) => ({ ...o })),
+      });
+    }
   }
 
   #handlePosition(account, contract, quantity, avgCost) {
@@ -338,6 +447,10 @@ export default class IbkrFeed extends PriceFeed {
         this.positions.delete(key);
         this.positionsByReq.delete(existing.reqId);
         this.ib.cancelMktData(existing.reqId);
+        if (existing.pnlReqId !== null) {
+          this.pnlSingleReqs.delete(existing.pnlReqId);
+          this.ib.cancelPnLSingle(existing.pnlReqId);
+        }
         this.portfolioDirty = true;
       }
       return;
@@ -351,6 +464,7 @@ export default class IbkrFeed extends PriceFeed {
         key,
         reqId,
         account,
+        conId: contract.conId,
         symbol: contract.localSymbol || contract.symbol,
         secType: contract.secType,
         currency: contract.currency,
@@ -359,8 +473,17 @@ export default class IbkrFeed extends PriceFeed {
         multiplier: Number(contract.multiplier) || 1,
         price: null,
         delayed: false,
+        dailyPnL: null,
+        pnlValue: null,
+        pnlReqId: null,
       });
       this.positionsByReq.set(reqId, key);
+      if (contract.conId && account) {
+        const pnlReqId = this.nextPnlSingleReqId++;
+        this.positions.get(key).pnlReqId = pnlReqId;
+        this.pnlSingleReqs.set(pnlReqId, key);
+        this.ib.reqPnLSingle(pnlReqId, account, "", contract.conId);
+      }
       this.ib.reqMktData(reqId, { conId: contract.conId, exchange: contract.exchange || "SMART" }, "", false, false);
     }
     this.portfolioDirty = true;
@@ -469,6 +592,10 @@ export default class IbkrFeed extends PriceFeed {
 
   #teardown() {
     clearTimeout(this.reconnectTimer);
+    clearInterval(this.activityTimer);
+    this.activityTimer = null;
+    this.pnlSingleReqs.clear();
+    this.pendingOrders = null;
     this.stopFlushing();
     const ib = this.ib;
     this.ib = null;
