@@ -40,14 +40,14 @@ function renderResults() {
     li.setAttribute("aria-selected", String(i === search.active));
     if (r.onList) li.setAttribute("aria-disabled", "true");
     li.className =
-      "flex cursor-pointer items-center justify-between gap-3 rounded-lg px-3 py-2 " +
-      (i === search.active ? "bg-blue-50 " : "hover:bg-slate-50 ") +
+      "flex cursor-pointer items-center justify-between gap-3 rounded-[3px] px-3 py-2 " +
+      (i === search.active ? "bg-signal-100 " : "hover:bg-granite-50 ") +
       (r.onList ? "opacity-70" : "");
 
     const text = document.createElement("div");
     text.className = "min-w-0";
     const top = document.createElement("p");
-    top.className = "font-semibold text-slate-900";
+    top.className = "font-display text-base font-semibold text-granite-900";
     top.textContent = r.symbol;
     const name = document.createElement("p");
     name.className = "truncate text-xs text-slate-600";
@@ -57,7 +57,7 @@ function renderResults() {
 
     if (r.onList) {
       const badge = document.createElement("span");
-      badge.className = "pill shrink-0 bg-slate-100 text-slate-600";
+      badge.className = "pill shrink-0 border border-granite-300 text-granite-600";
       badge.textContent = "On your list";
       li.append(badge);
     }

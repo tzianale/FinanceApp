@@ -1,6 +1,6 @@
 # Finance App
 
-A desktop stock watchlist, portfolio and charting app for Interactive Brokers accounts. Built with Electron and Tailwind CSS.
+A desktop stock watchlist, portfolio and charting app for Interactive Brokers accounts, styled like an alpine lift status board. Built with Electron and Tailwind CSS.
 
 ![Finance App watchlist](docs/screenshot.png)
 

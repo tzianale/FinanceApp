@@ -14,42 +14,50 @@
     <header class="topbar">
       <div class="topbar-inner">
         <div class="brand">
-          <img src="./icon.svg" alt="" class="h-7 w-7" />
-          Finance App
+          <img src="./icon.svg" alt="" class="h-7 w-7 rounded-[3px]" />
+          <span class="max-md:sr-only">Finance App</span>
         </div>
-        <nav class="flex items-center gap-1">
+        <nav class="flex items-stretch" aria-label="Main">
           <a href="index.html" class="nav-link" aria-current="page">Watchlist</a>
           <a href="portfolio.html" class="nav-link">Portfolio</a>
           <a href="settings.html" class="nav-link">Settings</a>
           <a href="about.html" class="nav-link">About</a>
         </nav>
-        <span id="status" class="pill bg-slate-100 text-slate-600" role="status">
-          <span class="dot bg-slate-400"></span><span>Connecting</span>
+        <span id="status" class="status self-center" role="status">
+          <span class="lamp lamp-off"></span><span>Connecting</span>
         </span>
       </div>
     </header>
 
-    <main class="mx-auto grid max-w-6xl gap-6 px-6 py-6 lg:grid-cols-[1fr_18rem]">
+    <main class="mx-auto grid max-w-6xl items-start gap-6 px-6 py-8 lg:grid-cols-[minmax(0,1fr)_19rem]">
       <section aria-labelledby="watchlist-title">
-        <div id="key-banner" class="mb-4 hidden rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-amber-900">
+        <div id="key-banner" class="mb-4 hidden rounded-plate border border-amber-300 bg-amber-50 px-4 py-3 text-amber-900">
           <span id="key-banner-text"></span>
           <a href="settings.html" class="ml-1 font-semibold underline">Open Settings</a>
         </div>
 
-        <div class="mb-3 flex items-baseline justify-between">
-          <h1 id="watchlist-title" class="text-2xl font-bold text-slate-900">Your watchlist</h1>
-          <span id="count" class="text-sm text-slate-600"></span>
+        <div class="mb-4 flex items-baseline justify-between">
+          <h1 id="watchlist-title" class="page-title">Watchlist</h1>
+          <span id="count" class="font-display text-sm font-medium text-granite-600"></span>
         </div>
 
         <div id="empty" class="panel hidden py-12 text-center">
-          <p class="text-lg font-semibold text-slate-700">No stocks yet</p>
-          <p class="mt-1 text-slate-600">Add a ticker like AAPL or MSFT to start tracking it.</p>
+          <p class="font-display text-xl font-semibold text-granite-900">No stocks on the board yet</p>
+          <p class="mt-1 text-granite-600">Search for a company on the right, like Nestle or Apple, to add its first line.</p>
         </div>
 
-        <ul id="stocks" class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3"></ul>
+        <div id="board" class="board hidden">
+          <div class="board-head" aria-hidden="true">
+            <span>Stock</span>
+            <span class="hidden sm:block">Recent</span>
+            <span class="text-right">Last · today</span>
+            <span class="w-[8.5rem]"></span>
+          </div>
+          <ul id="stocks" class="divide-y divide-granite-200"></ul>
+        </div>
       </section>
 
-      <aside class="flex flex-col gap-6">
+      <aside class="flex flex-col gap-6 lg:sticky lg:top-[5.5rem]">
         <section class="panel relative z-10" aria-labelledby="add-title">
           <h2 id="add-title" class="panel-title">Add a stock</h2>
           <form id="add-form" class="flex flex-col gap-2" novalidate>
@@ -74,79 +82,79 @@
                 id="suggestions"
                 role="listbox"
                 aria-label="Matching stocks"
-                class="absolute left-0 right-0 top-full z-20 mt-1 hidden max-h-80 overflow-y-auto rounded-xl border border-slate-200 bg-white p-1 shadow-lg"
+                class="suggestions absolute left-0 right-0 top-full z-20 mt-1 hidden max-h-80 overflow-y-auto rounded-plate border border-granite-300 bg-white p-1"
               ></ul>
             </div>
             <p id="add-error" class="hidden text-sm text-red-700" role="alert"></p>
-            <p id="add-hint" class="text-xs text-slate-600">Search IBKR by name, or type a ticker like AAPL or SIX:NESN.</p>
+            <p id="add-hint" class="text-xs text-granite-600">Search IBKR by name, or type a ticker like AAPL or SIX:NESN.</p>
             <button type="submit" class="btn">Add</button>
           </form>
         </section>
 
         <section class="panel" aria-labelledby="markets-title">
           <h2 id="markets-title" class="panel-title">Markets</h2>
-          <ul id="markets" class="flex flex-col gap-3"></ul>
-          <p class="mt-3 text-xs text-slate-600">Regular hours in local exchange time. Holidays not included.</p>
+          <ul id="markets" class="-mx-5 divide-y divide-granite-200 border-y border-granite-200"></ul>
+          <p class="mt-3 text-xs text-granite-600">Regular hours in local exchange time. Holidays not included.</p>
         </section>
       </aside>
     </main>
 
     <template id="stock-card">
-      <li class="stock-card group relative cursor-pointer rounded-2xl border border-white/70 bg-white/80 p-4 shadow-sm transition hover:shadow-md">
-        <div class="flex items-start justify-between">
+      <li class="stock-card board-row group">
+        <div class="min-w-0">
           <div class="flex items-center gap-2">
-            <h3 class="text-lg font-bold">
-              <button type="button" class="symbol rounded-md text-brand hover:underline"></button>
+            <h3 class="min-w-0 truncate">
+              <button type="button" class="symbol font-display text-xl font-semibold text-granite-900 underline-offset-4 hover:underline"></button>
             </h3>
-            <span class="delayed pill hidden bg-slate-100 text-slate-600" title="15 minutes delayed: no real-time subscription for this market">Delayed</span>
+            <span class="delayed pill hidden border border-amber-300 bg-amber-50 text-amber-900" title="15 minutes delayed: no real-time subscription for this market">Delayed</span>
           </div>
-          <div class="flex gap-1 opacity-0 transition group-focus-within:opacity-100 group-hover:opacity-100">
-            <button type="button" class="set-alert rounded-md px-2 py-0.5 text-sm text-slate-600 hover:bg-blue-50 hover:text-brand">
-              Alert
-            </button>
-            <button type="button" class="remove rounded-md px-2 py-0.5 text-sm text-slate-600 hover:bg-red-50 hover:text-red-700">
-              Remove
-            </button>
-          </div>
+          <p class="updated truncate text-xs text-granite-600"></p>
+          <p class="alert-line hidden truncate text-xs font-semibold text-fir"></p>
         </div>
-        <p class="price mt-1 text-2xl font-semibold tabular-nums text-slate-900"></p>
-        <p class="change text-sm font-medium tabular-nums"></p>
-        <svg class="spark mt-3 h-10 w-full" viewBox="0 0 100 30" preserveAspectRatio="none" aria-hidden="true">
-          <polyline fill="none" stroke-width="1.5" vector-effect="non-scaling-stroke" stroke-linejoin="round" />
+        <svg class="spark hidden h-10 w-full sm:block" viewBox="0 0 100 30" preserveAspectRatio="none" aria-hidden="true">
+          <polygon class="spark-fill" stroke="none" />
+          <polyline fill="none" stroke-width="1.75" vector-effect="non-scaling-stroke" stroke-linejoin="round" />
         </svg>
-        <p class="updated mt-2 text-xs text-slate-600"></p>
-        <p class="alert-line mt-1 hidden text-xs font-medium text-brand"></p>
+        <div class="min-w-0 text-right">
+          <p class="price"></p>
+          <p class="change"></p>
+        </div>
+        <div class="flex items-center justify-end gap-1 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
+          <button type="button" class="set-alert row-action">Alert</button>
+          <span class="mx-1 h-4 w-px bg-granite-200" aria-hidden="true"></span>
+          <button type="button" class="remove row-action hover:!bg-red-50 hover:!text-red-700">Remove</button>
+        </div>
       </li>
     </template>
 
-    <dialog id="chart-dialog" class="w-full max-w-4xl rounded-2xl p-0 shadow-xl backdrop:bg-slate-900/30" aria-labelledby="chart-title">
-      <div class="flex flex-col gap-4 p-6">
+    <dialog id="chart-dialog" class="sheet w-full max-w-4xl" aria-labelledby="chart-title">
+      <div class="flex flex-col gap-5 p-6">
         <div class="flex items-start justify-between gap-4">
           <div>
-            <h2 id="chart-title" class="text-xl font-bold text-brand"></h2>
+            <h2 id="chart-title" class="font-display text-2xl font-semibold text-granite-900"></h2>
             <p class="flex flex-wrap items-baseline gap-x-3">
-              <span id="chart-price" class="text-3xl font-semibold tabular-nums text-slate-900"></span>
+              <span id="chart-price" class="font-display text-[34px] font-semibold leading-tight tabular-nums text-granite-900"></span>
               <span id="chart-change" class="text-sm font-medium tabular-nums"></span>
             </p>
           </div>
-          <button type="button" id="chart-close" class="rounded-lg px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-100">Close</button>
+          <button type="button" id="chart-close" class="btn-quiet">Close</button>
         </div>
-        <div id="chart-ranges" role="radiogroup" aria-label="Chart range" class="flex gap-1 self-start rounded-lg bg-slate-100 p-1"></div>
+        <div id="chart-ranges" role="radiogroup" aria-label="Chart range" class="flex self-start rounded-plate border border-granite-300 bg-white p-0.5"></div>
         <div class="relative">
-          <svg id="chart" class="h-72 w-full rounded-lg" tabindex="0" role="img" aria-label="Price chart"></svg>
-          <div id="chart-tip" class="pointer-events-none absolute hidden whitespace-nowrap rounded-md bg-slate-900 px-2 py-1 text-xs font-medium tabular-nums text-white"></div>
+          <svg id="chart" class="h-72 w-full" tabindex="0" role="img" aria-label="Price chart"></svg>
+          <div id="chart-tip" class="pointer-events-none absolute hidden whitespace-nowrap rounded-[3px] bg-fir px-2 py-1 font-display text-[13px] font-semibold tabular-nums text-white"></div>
           <p id="chart-message" class="absolute inset-0 flex items-center justify-center px-8 text-center text-slate-600"></p>
         </div>
-        <dl id="chart-stats" class="grid grid-cols-2 gap-4 sm:grid-cols-4"></dl>
-        <dl id="chart-quote" class="hidden grid-cols-2 gap-4 border-t border-slate-200 pt-4 sm:grid-cols-4"></dl>
+        <dl id="chart-stats" class="grid grid-cols-2 gap-x-6 gap-y-4 border-t border-granite-200 pt-4 sm:grid-cols-4"></dl>
+        <dl id="chart-quote" class="hidden grid-cols-2 gap-x-6 gap-y-4 border-t border-granite-200 pt-4 sm:grid-cols-4"></dl>
         <p id="chart-source" class="text-xs text-slate-600"></p>
       </div>
     </dialog>
 
-    <dialog id="alert-dialog" class="w-full max-w-sm rounded-2xl p-0 shadow-xl backdrop:bg-slate-900/30">
+    <dialog id="alert-dialog" class="sheet w-full max-w-sm" aria-labelledby="alert-title">
       <form id="alert-form" method="dialog" class="flex flex-col gap-4 p-6">
         <div>
-          <h2 class="text-lg font-semibold text-slate-900">Price alert for <span id="alert-symbol"></span></h2>
+          <h2 id="alert-title" class="font-display text-xl font-semibold text-granite-900">Price alert for <span id="alert-symbol"></span></h2>
           <p id="alert-current" class="text-sm text-slate-600"></p>
         </div>
         <div class="grid grid-cols-2 gap-3">
@@ -162,9 +170,9 @@
         <p class="text-xs text-slate-600">Leave a field empty to skip it. You get a desktop notification each time the price crosses.</p>
         <p id="alert-error" class="hidden text-sm text-red-700" role="alert"></p>
         <div class="flex items-center justify-between gap-2">
-          <button type="button" id="alert-clear" class="rounded-lg px-3 py-2 text-sm font-semibold text-red-700 hover:bg-red-50">Delete alert</button>
+          <button type="button" id="alert-clear" class="btn-danger">Delete alert</button>
           <div class="flex gap-2">
-            <button type="button" id="alert-cancel" class="rounded-lg px-3 py-2 font-semibold text-slate-700 hover:bg-slate-100">Cancel</button>
+            <button type="button" id="alert-cancel" class="btn-quiet">Cancel</button>
             <button type="submit" class="btn">Save</button>
           </div>
         </div>

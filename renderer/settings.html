@@ -14,10 +14,10 @@
     <header class="topbar">
       <div class="topbar-inner">
         <div class="brand">
-          <img src="./icon.svg" alt="" class="h-7 w-7" />
-          Finance App
+          <img src="./icon.svg" alt="" class="h-7 w-7 rounded-[3px]" />
+          <span class="max-md:sr-only">Finance App</span>
         </div>
-        <nav class="flex items-center gap-1">
+        <nav class="flex items-stretch" aria-label="Main">
           <a href="index.html" class="nav-link">Watchlist</a>
           <a href="portfolio.html" class="nav-link">Portfolio</a>
           <a href="settings.html" class="nav-link" aria-current="page">Settings</a>
@@ -28,15 +28,15 @@
     </header>
 
     <main class="mx-auto max-w-xl px-6 py-10">
-      <h1 class="mb-6 text-2xl font-bold text-slate-900">Settings</h1>
-      <p id="demo-note" class="mb-4 hidden rounded-xl border border-violet-200 bg-violet-50 px-4 py-3 text-violet-900">
+      <h1 class="page-title mb-6">Settings</h1>
+      <p id="demo-note" class="mb-4 hidden rounded-plate border border-signal-dark bg-signal-50 px-4 py-3 text-granite-900">
         Demo mode: prices are simulated, so these settings aren't used.
       </p>
 
       <form id="settings-form" class="flex flex-col gap-6">
         <fieldset class="panel flex flex-col gap-4">
           <legend class="sr-only">Interactive Brokers connection</legend>
-          <h2 class="text-lg font-semibold text-slate-900">Interactive Brokers</h2>
+          <h2 class="font-display text-xl font-semibold text-granite-900">Interactive Brokers</h2>
           <div class="flex flex-col gap-1">
             <label for="ibkr-target" class="text-sm font-semibold text-slate-700">Connect to</label>
             <select id="ibkr-target" class="field">
@@ -50,19 +50,19 @@
           <div class="grid gap-4 sm:grid-cols-3">
             <div class="flex flex-col gap-1 sm:col-span-2">
               <label for="ibkr-host" class="text-sm font-semibold text-slate-700">Host</label>
-              <input id="ibkr-host" class="field font-mono" spellcheck="false" autocomplete="off" />
+              <input id="ibkr-host" class="field tabular-nums" spellcheck="false" autocomplete="off" />
             </div>
             <div class="flex flex-col gap-1">
               <label for="ibkr-port" class="text-sm font-semibold text-slate-700">Port</label>
-              <input id="ibkr-port" type="number" min="1" max="65535" class="field font-mono" />
+              <input id="ibkr-port" type="number" min="1" max="65535" class="field tabular-nums" />
             </div>
           </div>
           <div class="flex flex-col gap-1">
             <label for="ibkr-client" class="text-sm font-semibold text-slate-700">Client ID</label>
-            <input id="ibkr-client" type="number" min="0" class="field font-mono sm:w-32" />
+            <input id="ibkr-client" type="number" min="0" class="field tabular-nums sm:w-32" />
             <p class="text-xs text-slate-600">Any number not used by another app connected to the same TWS.</p>
           </div>
-          <div class="rounded-xl bg-slate-50 p-4 text-sm leading-relaxed text-slate-700">
+          <div class="rounded-plate border border-granite-200 bg-granite-50 p-4 text-sm leading-relaxed text-slate-700">
             <p class="font-semibold text-slate-900">Setting up TWS or IB Gateway</p>
             <ol class="mt-1 list-decimal pl-5">
               <li>Log in to TWS or IB Gateway and leave it running.</li>
@@ -81,7 +81,7 @@
       </form>
 
       <section class="panel mt-6 flex flex-col gap-3" aria-labelledby="app-title">
-        <h2 id="app-title" class="text-lg font-semibold text-slate-900">App</h2>
+        <h2 id="app-title" class="font-display text-xl font-semibold text-granite-900">App</h2>
         <label class="flex cursor-pointer items-start gap-3">
           <input id="close-to-tray" type="checkbox" class="mt-1 h-4 w-4 accent-brand" />
           <span>

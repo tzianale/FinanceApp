@@ -32,34 +32,35 @@ function showNotice(title, text) {
 }
 
 function renderTotals(totals) {
+  els.totals.classList.toggle("hidden", !totals.length);
   els.totals.replaceChildren(
     ...totals.map((t) => {
-      const card = el("div", "panel");
-      card.append(el("p", "panel-title", `Positions in ${t.currency}`));
-      card.append(el("p", "text-2xl font-semibold tabular-nums text-slate-900", `${money.format(t.marketValue)} ${t.currency}`));
-      const pnl = el("p", `mt-1 text-sm font-medium tabular-nums ${tone(t.pnl)}`);
-      pnl.textContent = `${signed(t.pnl)} ${t.currency}` + (t.pnlPct !== null ? ` (${signed(t.pnlPct)}%)` : "");
-      card.append(pnl);
-      if (t.missing) card.append(el("p", "mt-1 text-xs text-slate-600", `${t.missing} without a price yet`));
-      return card;
+      const cell = el("div", "px-5 py-4");
+      cell.append(el("p", "figure-label", `Positions in ${t.currency}`));
+      cell.append(el("p", "mt-1 font-display text-2xl font-semibold tabular-nums text-granite-900", `${money.format(t.marketValue)} ${t.currency}`));
+      const pnl = el("p", `font-display text-sm font-semibold tabular-nums ${tone(t.pnl)}`);
+      pnl.textContent = `${signed(t.pnl)} ${t.currency}` + (t.pnlPct !== null ? ` (${signed(t.pnlPct)}%)` : "") + " unrealized";
+      cell.append(pnl);
+      if (t.missing) cell.append(el("p", "mt-1 text-xs text-granite-600", `${t.missing} without a price yet`));
+      return cell;
     })
   );
 }
 
 function renderRow(p, showAccount) {
-  const tr = el("tr", "hover:bg-white/60");
+  const tr = el("tr", "transition-colors hover:bg-granite-50");
 
   const name = el("th", "px-4 py-3 text-left font-normal");
   name.scope = "row";
-  const title = el("span", "font-semibold text-brand", p.symbol);
+  const title = el("span", "font-display text-[17px] font-semibold text-granite-900", p.symbol);
   name.append(title);
-  if (p.delayed) name.append(" ", el("span", "pill bg-slate-100 text-slate-600", "Delayed"));
+  if (p.delayed) name.append(" ", el("span", "pill ml-1 border border-amber-300 bg-amber-50 text-amber-900", "Delayed"));
   const meta = [p.secType !== "STK" ? p.secType : null, p.currency, showAccount ? p.account : null].filter(Boolean);
   name.append(el("span", "block text-xs text-slate-600", meta.join(" · ")));
 
   const price = p.price !== null ? money.format(p.price) : "–";
   const value = p.marketValue !== null ? money.format(p.marketValue) : "–";
-  const pnlCell = el("td", `px-4 py-3 font-medium ${p.pnl !== null ? tone(p.pnl) : "text-slate-600"}`);
+  const pnlCell = el("td", `px-4 py-3 font-display font-semibold ${p.pnl !== null ? tone(p.pnl) : "text-slate-600"}`);
   if (p.pnl !== null) {
     pnlCell.append(el("span", "block", signed(p.pnl)));
     if (p.pnlPct !== null) pnlCell.append(el("span", "block text-xs", `${signed(p.pnlPct)}%`));
@@ -78,38 +79,39 @@ function renderRow(p, showAccount) {
   return tr;
 }
 
-/** Balances and today's P/L for each account, above the positions. */
+/** Balances and today's P/L for each account, on one fir-green band above the positions. */
 function renderAccounts(accounts) {
   const shown = (accounts ?? []).filter((a) => Number.isFinite(a.netLiquidation) || Number.isFinite(a.dailyPnL));
   els.account.classList.toggle("hidden", !shown.length);
   els.account.classList.toggle("flex", shown.length > 0);
   els.account.replaceChildren(
     ...shown.map((a) => {
-      const block = el("div", "flex flex-col gap-2");
-      if (shown.length > 1) block.append(el("h2", "text-sm font-semibold text-slate-700", `Account ${a.id}`));
-      const grid = el("div", "grid gap-4 sm:grid-cols-2 lg:grid-cols-4");
+      const band = el("div", "overflow-hidden rounded-plate bg-fir text-white");
+      if (shown.length > 1) band.append(el("h2", "border-b border-fir-600 px-5 py-2 font-display text-sm font-semibold uppercase tracking-[0.08em] text-fir-100", `Account ${a.id}`));
+      const grid = el("dl", "grid sm:grid-cols-2 lg:grid-cols-4 [&>div]:border-fir-600 [&>div]:px-5 [&>div]:py-4 max-lg:[&>div]:border-b lg:[&>div+div]:border-l");
       const cur = a.currency ? ` ${a.currency}` : "";
-      const card = (title, value, tone, note) => {
-        const c = el("div", "panel");
-        c.append(el("p", "panel-title", title));
-        c.append(el("p", `text-2xl font-semibold tabular-nums ${tone ?? "text-slate-900"}`, value));
-        if (note) c.append(el("p", "mt-1 text-xs text-slate-600", note));
-        return c;
+      const figure = (title, value, toneClass, note) => {
+        const cell = el("div");
+        cell.append(el("dt", "font-display text-xs font-semibold uppercase tracking-[0.08em] text-fir-100", title));
+        cell.append(el("dd", `mt-1 font-display text-[28px] font-semibold leading-tight tabular-nums ${toneClass ?? "text-white"}`, value));
+        if (note) cell.append(el("dd", "text-xs text-fir-100", note));
+        return cell;
       };
       const fmt = (v) => (Number.isFinite(v) ? `${money.format(v)}${cur}` : "–");
+      const pnlTone = (v) => (v > 0 ? "text-emerald-300" : v < 0 ? "text-red-300" : "text-white");
       grid.append(
-        card("Net liquidation", fmt(a.netLiquidation)),
-        card(
+        figure("Net liquidation", fmt(a.netLiquidation)),
+        figure(
           "Today's P/L",
           Number.isFinite(a.dailyPnL) ? `${signed(a.dailyPnL)}${cur}` : "–",
-          Number.isFinite(a.dailyPnL) ? tone(a.dailyPnL) : undefined,
+          Number.isFinite(a.dailyPnL) ? pnlTone(a.dailyPnL) : undefined,
           Number.isFinite(a.realizedPnL) && a.realizedPnL !== 0 ? `${signed(a.realizedPnL)}${cur} realized` : null
         ),
-        card("Cash", fmt(a.cash)),
-        card("Buying power", fmt(a.buyingPower))
+        figure("Cash", fmt(a.cash)),
+        figure("Buying power", fmt(a.buyingPower))
       );
-      block.append(grid);
-      return block;
+      band.append(grid);
+      return band;
     })
   );
 }

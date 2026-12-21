@@ -6,7 +6,7 @@ export default {
     asar: true,
     executableName: "financeapp", // the Linux installers look for this name
     icon: "assets/icon", // .ico on Windows, .icns on macOS
-    ignore: [/^\/(test|docs|\.github|\.impeccable)($|\/)/, /^\/renderer\/input\.css$/, /^\/assets\/icon\.(ico|icns)$/, /^\/tailwind\.config\.cjs$/],
+    ignore: [/^\/(test|docs|\.github|\.impeccable)($|\/)/, /^\/(PRODUCT|DESIGN)\.md$/, /^\/renderer\/input\.css$/, /^\/assets\/icon\.(ico|icns)$/, /^\/tailwind\.config\.cjs$/],
   },
   rebuildConfig: {},
   makers: [

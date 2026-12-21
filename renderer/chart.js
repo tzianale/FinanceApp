@@ -53,22 +53,13 @@ function drawChart(bars, range) {
   const x = (i) => MARGIN.left + (i / (bars.length - 1)) * plotW;
   const y = (v) => MARGIN.top + (1 - (v - low) / (high - low)) * plotH;
   const rising = bars.at(-1).c >= bars[0].o;
-  const color = rising ? "#059669" : "#dc2626";
-
-  const defs = svgEl("defs");
-  const gradient = svgEl("linearGradient", { id: "chart-fill", x1: 0, y1: 0, x2: 0, y2: 1 });
-  gradient.append(
-    svgEl("stop", { offset: "0%", "stop-color": color, "stop-opacity": 0.22 }),
-    svgEl("stop", { offset: "100%", "stop-color": color, "stop-opacity": 0 })
-  );
-  defs.append(gradient);
-  svg.append(defs);
+  const color = rising ? "#11753F" : "#B8262A";
 
   // Price grid and labels on the right, as in most trading apps.
   for (const tick of niceTicks(low, high, 5)) {
     const ty = y(tick);
-    svg.append(svgEl("line", { x1: MARGIN.left, x2: MARGIN.left + plotW, y1: ty, y2: ty, stroke: "#e2e8f0" }));
-    const label = svgEl("text", { x: width - MARGIN.right + 8, y: ty + 4, fill: "#475569", "font-size": 11 });
+    svg.append(svgEl("line", { x1: MARGIN.left, x2: MARGIN.left + plotW, y1: ty, y2: ty, stroke: "#E6EAE6" }));
+    const label = svgEl("text", { x: width - MARGIN.right + 8, y: ty + 4, class: "chart-label" });
     label.textContent = chartMoney.format(tick);
     svg.append(label);
   }
@@ -82,7 +73,7 @@ function drawChart(bars, range) {
     if (text === previousLabel) continue; // e.g. two ticks in the same month
     previousLabel = text;
     const anchor = k === 0 ? "start" : k === labelCount - 1 ? "end" : "middle";
-    const label = svgEl("text", { x: x(i), y: height - 6, fill: "#475569", "font-size": 11, "text-anchor": anchor });
+    const label = svgEl("text", { x: x(i), y: height - 6, class: "chart-label", "text-anchor": anchor });
     label.textContent = text;
     svg.append(label);
   }
@@ -92,7 +83,7 @@ function drawChart(bars, range) {
   svg.append(
     svgEl("line", {
       x1: MARGIN.left, x2: MARGIN.left + plotW, y1: startY, y2: startY,
-      stroke: "#94a3b8", "stroke-dasharray": "4 4",
+      stroke: "#96A19A", "stroke-dasharray": "3 4",
     })
   );
 
@@ -101,18 +92,48 @@ function drawChart(bars, range) {
   svg.append(
     svgEl("path", {
       d: `M${x(0)},${bottom} L${points.join(" L")} L${x(bars.length - 1)},${bottom} Z`,
-      fill: "url(#chart-fill)",
+      fill: color, "fill-opacity": 0.09,
     }),
     svgEl("polyline", {
       points: points.join(" "), fill: "none", stroke: color, "stroke-width": 2,
       "stroke-linejoin": "round", "stroke-linecap": "round",
     })
   );
+  drawPeaks(svg, bars, x, y, MARGIN.left + plotW);
 
-  const crosshair = svgEl("line", { y1: MARGIN.top, y2: bottom, stroke: "#334155", "stroke-width": 1, visibility: "hidden" });
+  const crosshair = svgEl("line", { y1: MARGIN.top, y2: bottom, stroke: "#15201B", "stroke-width": 1, visibility: "hidden" });
   const dot = svgEl("circle", { r: 4, fill: color, stroke: "#fff", "stroke-width": 2, visibility: "hidden" });
   svg.append(crosshair, dot);
   chart.state.geometry = { x, y, plotW, crosshair, dot, count: bars.length };
+}
+
+/** Summit and valley markers: the range's highest and lowest close, labelled like peaks on a map. */
+function drawPeaks(svg, bars, x, y, right) {
+  let hi = 0;
+  let lo = 0;
+  bars.forEach((b, i) => {
+    if (b.c > bars[hi].c) hi = i;
+    if (b.c < bars[lo].c) lo = i;
+  });
+  if (hi === lo) return;
+  for (const [i, up] of [[hi, true], [lo, false]]) {
+    const px = x(i);
+    const py = y(bars[i].c);
+    // Summit: a triangle standing above the peak. Valley: one hanging below the low.
+    const base = up ? py - 5 : py + 5;
+    const apex = up ? base - 7 : base + 7;
+    svg.append(svgEl("path", { d: `M${px - 5},${base} L${px},${apex} L${px + 5},${base} Z`, fill: "#26302B" }));
+    // Keep the label inside the plot: flip it to the left near the right edge.
+    const nearRight = px > right - 70;
+    const label = svgEl("text", {
+      x: nearRight ? px - 9 : px + 9,
+      y: up ? base - 1 : apex,
+      class: "chart-label chart-peak",
+      "text-anchor": nearRight ? "end" : "start",
+    });
+    label.textContent = chartMoney.format(bars[i].c);
+    svg.append(label);
+  }
 }
 
 function showPoint(index) {
@@ -168,10 +189,10 @@ function renderStats(bars) {
     ...items.map(([term, value, tone]) => {
       const wrap = document.createElement("div");
       const dt = document.createElement("dt");
-      dt.className = "text-xs font-semibold uppercase tracking-wide text-slate-600";
+      dt.className = "figure-label";
       dt.textContent = term;
       const dd = document.createElement("dd");
-      dd.className = `text-lg font-semibold tabular-nums ${tone ?? "text-slate-900"}`;
+      dd.className = `figure ${tone ?? ""}`;
       dd.textContent = value;
       wrap.append(dt, dd);
       return wrap;
@@ -202,8 +223,8 @@ async function loadRange(range) {
     button.setAttribute("aria-checked", String(on));
     button.tabIndex = on ? 0 : -1;
     button.className = on
-      ? "rounded-md bg-white px-3 py-1 text-sm font-semibold text-brand shadow-sm"
-      : "rounded-md px-3 py-1 text-sm font-semibold text-slate-700 hover:text-brand";
+      ? "rounded-[3px] bg-signal px-3.5 py-1 font-display text-sm font-semibold text-granite-900"
+      : "rounded-[3px] px-3.5 py-1 font-display text-sm font-semibold text-granite-700 hover:bg-granite-100 hover:text-granite-900";
   }
   hidePoint();
   drawChart([], range);
@@ -239,28 +260,59 @@ async function loadRange(range) {
 function quoteItem(term, value, extra) {
   const wrap = document.createElement("div");
   const dt = document.createElement("dt");
-  dt.className = "text-xs font-semibold uppercase tracking-wide text-slate-600";
+  dt.className = "figure-label";
   dt.textContent = term;
   const dd = document.createElement("dd");
-  dd.className = "font-semibold tabular-nums text-slate-900";
+  dd.className = "font-display text-lg font-semibold tabular-nums text-granite-900";
   dd.textContent = value;
   wrap.append(dt, dd);
   if (extra) wrap.append(extra);
   return wrap;
 }
 
-/** A small track showing where today's price sits in the 52-week range. */
-function rangeBar(low, high, price) {
-  const track = document.createElement("div");
-  track.className = "relative mt-2 h-1.5 rounded-full bg-slate-200";
-  track.setAttribute("aria-hidden", "true");
+/**
+ * The lift line: a cable from the valley station (low) to the summit station
+ * (high), with the gondola hanging at today's price. Returns the drawing and a
+ * plain-language caption for screen readers and everyone else.
+ */
+function liftLine(low, high, price) {
+  const wrap = document.createElement("div");
+  wrap.className = "mt-1.5";
+  const W = 200;
+  const H = 40;
+  const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, class: "block h-auto w-full max-w-[14rem]", "aria-hidden": "true" });
+  // Quadratic cable with a little sag, rising left to right.
+  const p0 = [10, 28];
+  const p1 = [W / 2, 27];
+  const p2 = [W - 10, 9];
+  const at = (t) => [0, 1].map((k) => (1 - t) ** 2 * p0[k] + 2 * (1 - t) * t * p1[k] + t ** 2 * p2[k]);
+  const station = ([sx, sy]) =>
+    svgEl("path", { d: `M${sx - 6},${sy + 9} V${sy + 2} L${sx},${sy - 2} L${sx + 6},${sy + 2} V${sy + 9} Z`, fill: "#18392B" });
+  svg.append(
+    svgEl("path", { d: `M${p0[0]},${p0[1]} Q${p1[0]},${p1[1]} ${p2[0]},${p2[1]}`, fill: "none", stroke: "#39433E", "stroke-width": 1.25 }),
+    station(p0),
+    station(p2)
+  );
+  let caption = "";
   if (price !== null && high > low) {
-    const marker = document.createElement("div");
-    marker.className = "absolute -top-1 h-3.5 w-1.5 -translate-x-1/2 rounded-full bg-brand";
-    marker.style.left = `${Math.min(100, Math.max(0, ((price - low) / (high - low)) * 100))}%`;
-    track.append(marker);
+    const t = Math.min(1, Math.max(0, (price - low) / (high - low)));
+    const [gx, gy] = at(0.04 + t * 0.92);
+    svg.append(
+      svgEl("line", { x1: gx, y1: gy, x2: gx, y2: gy + 4, stroke: "#15201B", "stroke-width": 1.25 }),
+      svgEl("rect", { x: gx - 6, y: gy + 4, width: 12, height: 9, rx: 1.5, fill: "#F2C230", stroke: "#15201B", "stroke-width": 1.25 }),
+      svgEl("line", { x1: gx - 3, y1: gy + 7.5, x2: gx + 3, y2: gy + 7.5, stroke: "#15201B", "stroke-width": 1 })
+    );
+    const pct = Math.round(t * 100);
+    caption = pct >= 98 ? "Now at the top of the range." : pct <= 2 ? "Now at the bottom of the range." : `Now ${pct}% of the way up from the low.`;
   }
-  return track;
+  wrap.append(svg);
+  if (caption) {
+    const note = document.createElement("p");
+    note.className = "text-xs text-granite-600";
+    note.textContent = caption;
+    wrap.append(note);
+  }
+  return wrap;
 }
 
 /** Bid/ask, day and 52-week range and dividends from IBKR's quote. */
@@ -271,11 +323,17 @@ function renderQuote(stock) {
     const f = (v) => (Number.isFinite(v) ? chartMoney.format(v) : "–");
     if (d.bid || d.ask) items.push(quoteItem("Bid / Ask", `${f(d.bid)} / ${f(d.ask)}`));
     if (d.dayLow || d.dayHigh) {
-      const open = d.dayOpen ? ` · open ${f(d.dayOpen)}` : "";
-      items.push(quoteItem("Day range", `${f(d.dayLow)} – ${f(d.dayHigh)}${open}`));
+      const lift = d.dayLow && d.dayHigh ? liftLine(d.dayLow, d.dayHigh, stock.price) : document.createElement("div");
+      if (d.dayOpen) {
+        const open = document.createElement("p");
+        open.className = "text-xs text-granite-600";
+        open.textContent = `Opened at ${f(d.dayOpen)}`;
+        lift.append(open);
+      }
+      items.push(quoteItem("Day range", `${f(d.dayLow)} – ${f(d.dayHigh)}`, lift));
     }
     if (d.low52 && d.high52) {
-      items.push(quoteItem("52-week range", `${f(d.low52)} – ${f(d.high52)}`, rangeBar(d.low52, d.high52, stock.price)));
+      items.push(quoteItem("52-week range", `${f(d.low52)} – ${f(d.high52)}`, liftLine(d.low52, d.high52, stock.price)));
     }
     const div = d.dividends;
     if (div && (div.past12 || div.nextAmount)) {
@@ -284,7 +342,7 @@ function renderQuote(stock) {
         ? `Next ${f(div.nextAmount)} on ${new Date(div.nextDate).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}`
         : null;
       const note = document.createElement("p");
-      note.className = "text-xs text-slate-600";
+      note.className = "text-xs text-granite-600";
       note.textContent = next ?? "";
       items.push(quoteItem("Dividends, last 12 months", `${f(div.past12)}${yieldPct}`, next ? note : null));
     }
@@ -302,7 +360,7 @@ function renderHeader(stock) {
   const change = stock.dayChange ?? stock.sessionChange;
   const label = stock.dayChange !== null ? "today" : "this session";
   chart.change.textContent = change !== null ? `${change >= 0 ? "+" : ""}${change.toFixed(2)}% ${label}` : "";
-  chart.change.className = `text-sm font-medium tabular-nums ${change >= 0 ? "text-emerald-700" : "text-red-700"}`;
+  chart.change.className = `font-display text-base font-semibold tabular-nums ${change >= 0 ? "text-emerald-700" : "text-red-700"}`;
 }
 
 /** Opens the chart for a stock from the watchlist. */

@@ -14,10 +14,10 @@
     <header class="topbar">
       <div class="topbar-inner">
         <div class="brand">
-          <img src="./icon.svg" alt="" class="h-7 w-7" />
-          Finance App
+          <img src="./icon.svg" alt="" class="h-7 w-7 rounded-[3px]" />
+          <span class="max-md:sr-only">Finance App</span>
         </div>
-        <nav class="flex items-center gap-1">
+        <nav class="flex items-stretch" aria-label="Main">
           <a href="index.html" class="nav-link">Watchlist</a>
           <a href="portfolio.html" class="nav-link">Portfolio</a>
           <a href="settings.html" class="nav-link">Settings</a>
@@ -28,39 +28,39 @@
     </header>
 
     <main class="mx-auto max-w-2xl px-6 py-10">
-      <h1 class="mb-6 text-2xl font-bold text-slate-900">About Finance App</h1>
-      <div class="panel flex flex-col gap-4 leading-relaxed text-slate-700">
+      <h1 class="page-title mb-6">About Finance App</h1>
+      <div class="panel flex flex-col gap-4 max-w-[68ch] leading-relaxed text-granite-700">
         <p>
           Finance App is a small desktop watchlist and portfolio tracker. Add the stocks you care
           about and their prices update live from Interactive Brokers, through TWS or IB Gateway.
           The Portfolio page shows your account and positions.
         </p>
-        <h2 class="pt-2 font-semibold text-slate-900">Charts</h2>
+        <h2 class="pt-2 font-display text-lg font-semibold text-granite-900">Charts</h2>
         <p>
           Click a stock to see its price over a day up to five years. Move the mouse over the chart,
           or use the arrow keys, to read single prices. Charts need market data permissions for that
           market in your IBKR account.
         </p>
-        <h2 class="pt-2 font-semibold text-slate-900">Price alerts</h2>
+        <h2 class="pt-2 font-display text-lg font-semibold text-granite-900">Price alerts</h2>
         <p>
           Hover a stock and choose Alert to get a desktop notification when it rises or falls past a
           price. It fires each time the price crosses. Closing the window keeps the app running in
           the tray, so alerts still arrive; quit from the tray icon.
         </p>
-        <h2 class="pt-2 font-semibold text-slate-900">Adding stocks</h2>
+        <h2 class="pt-2 font-display text-lg font-semibold text-granite-900">Adding stocks</h2>
         <p>
           Type a company name or ticker and pick the listing you want. You can also type it directly:
-          <span class="font-mono">AAPL</span> for US stocks, or market first elsewhere, like
-          <span class="font-mono">SIX:NESN</span>, <span class="font-mono">LSE:VOD</span> or
-          <span class="font-mono">XETRA:SAP</span>.
+          <kbd class="ticker">AAPL</kbd> for US stocks, or market first elsewhere, like
+          <kbd class="ticker">SIX:NESN</kbd>, <kbd class="ticker">LSE:VOD</kbd> or
+          <kbd class="ticker">XETRA:SAP</kbd>.
         </p>
-        <h2 class="pt-2 font-semibold text-slate-900">A price says “Waiting for a trade”?</h2>
+        <h2 class="pt-2 font-display text-lg font-semibold text-granite-900">A price says “Waiting for a trade”?</h2>
         <p>
           Prices only move while trades happen, so outside market hours a new stock waits until the
           next session. With IBKR you see the previous close in the meantime.
         </p>
         <p>
-          More projects: <a href="https://tzialexis.ch" class="font-semibold text-brand underline">tzialexis.ch</a>
+          More projects: <a href="https://tzialexis.ch" class="font-semibold text-fir underline underline-offset-4 hover:text-granite-900">tzialexis.ch</a>
         </p>
         <p class="border-t border-slate-200 pt-4 text-sm text-slate-600">
           For fun and learning, not for trading decisions. Do your own research.

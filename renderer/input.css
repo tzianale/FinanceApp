@@ -2,47 +2,184 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Barlow, SIL Open Font License (fonts/OFL.txt). Bundled: the CSP allows no web fonts. */
+@font-face { font-family: "Barlow"; font-weight: 400; font-display: block; src: url("./fonts/barlow-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "Barlow"; font-weight: 500; font-display: block; src: url("./fonts/barlow-latin-500-normal.woff2") format("woff2"); }
+@font-face { font-family: "Barlow"; font-weight: 600; font-display: block; src: url("./fonts/barlow-latin-600-normal.woff2") format("woff2"); }
+@font-face { font-family: "Barlow Semi Condensed"; font-weight: 500; font-display: block; src: url("./fonts/barlow-semi-condensed-latin-500-normal.woff2") format("woff2"); }
+@font-face { font-family: "Barlow Semi Condensed"; font-weight: 600; font-display: block; src: url("./fonts/barlow-semi-condensed-latin-600-normal.woff2") format("woff2"); }
+@font-face { font-family: "Barlow Semi Condensed"; font-weight: 700; font-display: block; src: url("./fonts/barlow-semi-condensed-latin-700-normal.woff2") format("woff2"); }
+
 @layer base {
+  html {
+    accent-color: theme("colors.fir.DEFAULT");
+    caret-color: theme("colors.fir.DEFAULT");
+  }
   body {
-    @apply min-h-screen bg-gradient-to-br from-blue-200 via-blue-50 to-white font-sans text-slate-800 antialiased;
+    @apply min-h-screen bg-granite-50 font-sans text-[15px] text-granite-900 antialiased;
   }
+  h1, h2, h3 {
+    @apply font-display;
+  }
+  ::selection {
+    @apply bg-signal text-granite-900;
+  }
+  /* Ink outline with a signal-yellow gap: visible on snow, white and fir. */
   :focus-visible {
-    @apply outline-none ring-2 ring-brand ring-offset-2;
+    outline: 2px solid theme("colors.granite.900");
+    outline-offset: 2px;
+    box-shadow: 0 0 0 2px theme("colors.signal.DEFAULT");
   }
+  .topbar :focus-visible {
+    outline-color: theme("colors.signal.DEFAULT");
+    box-shadow: none;
+  }
+  ::-webkit-scrollbar { width: 12px; height: 12px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb {
+    background: theme("colors.granite.300");
+    border: 3px solid theme("colors.granite.50");
+    border-radius: 6px;
+  }
+  ::-webkit-scrollbar-thumb:hover { background: theme("colors.granite.400"); }
+  .tabular-nums { font-feature-settings: "tnum" 1, "lnum" 1; }
 }
 
 @layer components {
+  /* The fir-green enamel rail across the top of every page. */
   .topbar {
-    @apply sticky top-0 z-10 border-b border-white/60 bg-white/50 backdrop-blur-xl;
+    @apply sticky top-0 z-30 bg-fir text-white;
   }
   .topbar-inner {
-    @apply mx-auto flex max-w-6xl items-center justify-between gap-4 px-6 py-3;
+    @apply mx-auto flex h-14 max-w-6xl items-stretch justify-between gap-4 px-6;
   }
   .brand {
-    @apply flex items-center gap-2 text-lg font-bold text-brand;
+    @apply flex items-center gap-2.5 font-display text-lg font-semibold uppercase tracking-[0.06em] text-white;
   }
   .nav-link {
-    @apply rounded-lg px-3 py-1.5 font-semibold text-slate-700 transition-colors hover:bg-white/70 hover:text-brand;
+    @apply flex items-center whitespace-nowrap px-3 font-display text-[15px] font-semibold uppercase tracking-[0.06em] text-fir-100 transition-colors hover:bg-fir-700 hover:text-white;
   }
   .nav-link[aria-current="page"] {
-    @apply bg-white text-brand shadow-sm;
+    @apply text-white;
+    box-shadow: inset 0 -4px 0 theme("colors.signal.DEFAULT");
   }
+
+  /* White plates on hairline seams; depth comes from the seam, not a shadow. */
   .panel {
-    @apply rounded-2xl border border-white/70 bg-white/70 p-5 shadow-sm backdrop-blur;
+    @apply rounded-plate border border-granite-200 bg-white p-5;
   }
   .panel-title {
-    @apply mb-3 text-sm font-semibold uppercase tracking-wide text-slate-600;
+    @apply mb-3 font-display text-[13px] font-semibold uppercase tracking-[0.08em] text-granite-600;
+  }
+  .page-title {
+    @apply font-display text-[28px] font-semibold leading-tight text-granite-900;
   }
   .field {
-    @apply w-full rounded-lg border-2 border-slate-200 bg-white px-3 py-2 text-slate-800 placeholder:text-slate-500 focus:border-brand focus:outline-none;
+    @apply w-full rounded-plate border border-granite-300 bg-white px-3 py-2 text-granite-900 transition-colors placeholder:text-granite-500 hover:border-granite-400 focus:border-granite-900;
+  }
+  .field[aria-invalid="true"] {
+    @apply border-red-700;
   }
   .btn {
-    @apply rounded-lg bg-brand px-4 py-2 font-semibold text-white transition-colors hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-60;
+    @apply rounded-plate border border-signal-dark bg-signal px-4 py-2 font-display text-[15px] font-semibold uppercase tracking-[0.06em] text-granite-900 transition-colors hover:bg-signal-dark active:translate-y-px disabled:cursor-not-allowed disabled:border-granite-200 disabled:bg-granite-100 disabled:text-granite-500;
+  }
+  .btn-quiet {
+    @apply rounded-plate px-3 py-2 font-display text-[15px] font-semibold uppercase tracking-[0.06em] text-granite-700 transition-colors hover:bg-granite-100 hover:text-granite-900;
+  }
+  .btn-danger {
+    @apply rounded-plate px-3 py-2 font-display text-[15px] font-semibold uppercase tracking-[0.06em] text-red-700 transition-colors hover:bg-red-50;
+  }
+  .row-action {
+    @apply rounded-plate px-2 py-1 font-display text-[13px] font-semibold uppercase tracking-[0.06em] text-granite-600 transition-colors hover:bg-granite-100 hover:text-granite-900;
   }
   .pill {
-    @apply inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold;
+    @apply inline-flex items-center gap-1.5 rounded-[3px] px-2 py-0.5 font-display text-xs font-semibold uppercase tracking-[0.06em];
   }
+  /* A round status lamp. */
   .dot {
-    @apply h-2 w-2 rounded-full;
+    @apply h-2 w-2 shrink-0 rounded-full;
+  }
+  .lamp {
+    @apply h-2.5 w-2.5 shrink-0 rounded-full;
+  }
+  .lamp-on {
+    @apply bg-emerald-500;
+    box-shadow: 0 0 0 3px theme("colors.emerald.100");
+  }
+  .lamp-off {
+    @apply border-2 border-granite-300 bg-white;
+  }
+  .figure-label {
+    @apply font-display text-xs font-semibold uppercase tracking-[0.08em] text-granite-600;
+  }
+  .figure {
+    @apply font-display text-xl font-semibold tabular-nums text-granite-900;
+  }
+  /* The watchlist board: one ruled row per stock, figures in fixed columns. */
+  .board {
+    @apply overflow-hidden rounded-plate border border-granite-200 bg-white;
+  }
+  .board-head,
+  .board-row {
+    @apply grid items-center gap-x-5 px-4;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+  }
+  @media (min-width: 640px) {
+    .board-head,
+    .board-row {
+      grid-template-columns: minmax(0, 1.2fr) minmax(5rem, 9rem) minmax(8.5rem, auto) auto;
+    }
+  }
+  .board-head {
+    @apply border-b border-granite-200 bg-granite-50 py-2 font-display text-xs font-semibold uppercase tracking-[0.08em] text-granite-600;
+  }
+  .board-row {
+    @apply cursor-pointer py-3.5 transition-colors hover:bg-granite-50;
+  }
+  .board-row .price {
+    @apply font-display text-[22px] font-semibold leading-tight tabular-nums text-granite-900;
+  }
+  .board-row .change {
+    @apply font-display text-sm font-semibold tabular-nums;
+  }
+  /* Status on the rail: a lamp and a word, no plate. */
+  .status {
+    @apply inline-flex shrink-0 items-center whitespace-nowrap gap-2 rounded-[3px] border border-fir-600 px-2.5 py-1 font-display text-[13px] font-semibold uppercase tracking-[0.06em] text-white;
+  }
+  .status .lamp-off {
+    @apply border-fir-300 bg-transparent;
+  }
+  .lamp-amber {
+    @apply bg-amber-400;
+  }
+  .lamp-red {
+    @apply bg-red-500;
+  }
+  .lamp-demo {
+    @apply bg-signal;
+  }
+  .lamp-live {
+    @apply bg-emerald-400;
+  }
+  .ticker {
+    @apply rounded-[3px] border border-granite-300 bg-granite-50 px-1.5 font-display font-semibold text-granite-900;
+  }
+  .chart-label {
+    font-family: theme("fontFamily.display");
+    font-size: 12px;
+    font-weight: 500;
+    font-feature-settings: "tnum" 1;
+    fill: theme("colors.granite.600");
+  }
+  .chart-peak {
+    font-weight: 600;
+    fill: theme("colors.granite.800");
+  }
+  dialog.sheet {
+    @apply rounded-plate border border-granite-200 p-0;
+    box-shadow: 0 24px 48px -12px rgb(21 32 27 / 0.35);
+  }
+  dialog.sheet::backdrop {
+    background: rgb(21 32 27 / 0.45);
   }
 }

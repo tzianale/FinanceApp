@@ -23,6 +23,7 @@ const els = {
   list: document.getElementById("stocks"),
   empty: document.getElementById("empty"),
   count: document.getElementById("count"),
+  board: document.getElementById("board"),
   form: document.getElementById("add-form"),
   input: document.getElementById("symbol"),
   error: document.getElementById("add-error"),
@@ -41,8 +42,10 @@ function renderStatus(state) {
 
 function sparkline(svg, history, rising) {
   const line = svg.querySelector("polyline");
+  const fill = svg.querySelector(".spark-fill");
   if (history.length < 2) {
     line.setAttribute("points", "");
+    fill.setAttribute("points", "");
     return;
   }
   const min = Math.min(...history);
@@ -51,7 +54,12 @@ function sparkline(svg, history, rising) {
   const step = 100 / (history.length - 1);
   const points = history.map((p, i) => `${(i * step).toFixed(2)},${(28 - ((p - min) / range) * 26).toFixed(2)}`);
   line.setAttribute("points", points.join(" "));
-  line.setAttribute("stroke", rising ? "#059669" : "#dc2626");
+  // The ridge: the line plus a flat tint down to the base, like a skyline.
+  const color = rising ? "#11753F" : "#B8262A";
+  line.setAttribute("stroke", color);
+  fill.setAttribute("points", `0,30 ${points.join(" ")} 100,30`);
+  fill.setAttribute("fill", color);
+  fill.setAttribute("fill-opacity", "0.09");
 }
 
 // Cards are created once per symbol and updated in place, so a focused
@@ -85,24 +93,24 @@ function fillCard(card, stock) {
   card.querySelector(".delayed").classList.toggle("hidden", !stock.delayed);
 
   const price = card.querySelector(".price");
-  price.className = "price mt-1 text-2xl font-semibold tabular-nums text-slate-900";
+  price.className = "price";
   if (stock.error && stock.price === null) {
     price.textContent = stock.error;
-    price.className = "price mt-1 text-sm font-medium text-red-700";
+    price.className = "price !text-sm !font-medium !text-red-700";
   } else if (stock.price === null) {
     price.textContent = "Waiting for a trade…";
-    price.className = "price mt-1 text-base font-medium text-slate-600";
+    price.className = "price !text-sm !font-medium !text-granite-600";
   } else {
     price.textContent = `${priceFormat.format(stock.price)} ${stock.currency ?? ""}`.trim();
     const before = previousPrices.get(stock.symbol);
     if (before !== undefined && before !== stock.price) {
-      price.classList.add(stock.price > before ? "text-emerald-700" : "text-red-700");
+      price.classList.add(stock.price > before ? "!text-emerald-700" : "!text-red-700");
     }
   }
   previousPrices.set(stock.symbol, stock.price);
 
   const change = card.querySelector(".change");
-  change.className = "change text-sm font-medium tabular-nums";
+  change.className = "change";
   change.removeAttribute("title");
   const [c, label] =
     stock.dayChange !== null ? [stock.dayChange, "today"] : [stock.sessionChange, "this session"];
@@ -216,6 +224,7 @@ function renderStocks(stocks) {
   }
   chartOnStocks(stocks);
   els.empty.classList.toggle("hidden", stocks.length > 0);
+  els.board.classList.toggle("hidden", stocks.length === 0);
   els.count.textContent = stocks.length ? `${stocks.length} ${stocks.length === 1 ? "stock" : "stocks"}` : "";
 }
 

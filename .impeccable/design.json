@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "world": "alpine lift board",
+  "colors": {
+    "fir": "#18392B", "fir-700": "#224D3B", "fir-600": "#2C5E48", "fir-100": "#DCE8E1",
+    "ground": "#F2F4F1", "seam": "#D5DBD6", "text-secondary": "#4E5953", "ink": "#15201B",
+    "signal": "#F2C230", "signal-dark": "#D9A916",
+    "gain": "#11753F", "gain-on-fir": "#7FD3A0", "loss": "#B8262A", "loss-on-fir": "#F29B95", "lamp-open": "#2FB463"
+  },
+  "fonts": { "display": "Barlow Semi Condensed", "body": "Barlow" },
+  "radius": { "plate": "4px", "pill": "3px" },
+  "typeScale": [12, 13, 15, 17, 20, 22, 28, 34]
+}

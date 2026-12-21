@@ -39,24 +39,29 @@ function renderMarkets() {
     ...MARKETS.map((market) => {
       const { isOpen } = marketState(market);
       const li = document.createElement("li");
-      li.className = "flex items-center justify-between gap-2";
+      li.className = "flex items-center gap-3 px-5 py-2.5";
+
+      const lamp = document.createElement("span");
+      lamp.className = `lamp ${isOpen ? "lamp-on" : "lamp-off"}`;
+      lamp.setAttribute("aria-hidden", "true");
 
       const text = document.createElement("div");
+      text.className = "min-w-0 flex-1";
       const name = document.createElement("p");
-      name.className = "font-semibold text-slate-800";
+      name.className = "font-display text-[15px] font-semibold text-granite-900";
       name.textContent = market.name;
       const hours = document.createElement("p");
-      hours.className = "text-xs text-slate-500 tabular-nums";
+      hours.className = "text-xs tabular-nums text-granite-600";
       hours.textContent = `${fmt(market.open)}–${fmt(market.close)}`;
       text.append(name, hours);
 
       const badge = document.createElement("span");
-      badge.className = isOpen ? "pill bg-emerald-100 text-emerald-800" : "pill bg-slate-100 text-slate-600";
-      const dot = document.createElement("span");
-      dot.className = isOpen ? "dot bg-emerald-500" : "dot bg-slate-400";
-      badge.append(dot, isOpen ? "Open" : "Closed");
+      badge.className = isOpen
+        ? "pill border border-emerald-600 text-emerald-800"
+        : "pill border border-granite-300 text-granite-600";
+      badge.textContent = isOpen ? "Open" : "Closed";
 
-      li.append(text, badge);
+      li.append(lamp, text, badge);
       return li;
     })
   );
