@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld("api", {
   onStockUpdate: (callback) => ipcRenderer.on("stock-update", (_event, stocks) => callback(stocks)),
   onStatus: (callback) => ipcRenderer.on("status", (_event, state) => callback(state)),
   getPortfolio: () => ipcRenderer.invoke("get-portfolio"),
+  exportCsv: (kind) => ipcRenderer.invoke("export-csv", kind),
   onPortfolio: (callback) => ipcRenderer.on("portfolio-update", (_event, portfolio) => callback(portfolio)),
   setAlert: (symbol, alert) => ipcRenderer.invoke("set-alert", symbol, alert),
   getHistory: (symbol, range) => ipcRenderer.invoke("get-history", symbol, range),

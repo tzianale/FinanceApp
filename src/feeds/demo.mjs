@@ -181,6 +181,8 @@ export default class DemoFeed extends PriceFeed {
         price: this.#price(p.symbol),
         delayed: false,
         dailyPnL: (this.#price(p.symbol) - this.#prevClose(p.symbol)) * p.quantity,
+        industry: DEMO_INDUSTRIES[p.symbol] ?? null,
+        name: DEMO_COMPANIES[p.symbol] ?? null,
         pnlValue: this.#price(p.symbol) * p.quantity,
       }))
     );

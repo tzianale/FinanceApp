@@ -98,3 +98,51 @@ export function buildPortfolio(rawPositions, accounts = []) {
   const totals = totalsByCurrency(positions);
   return { positions, totals, baseTotal: totalInBase(totals, accounts) };
 }
+
+const TYPE_NAMES = { STK: "Stocks", OPT: "Options", FUT: "Futures", ETF: "ETFs", BOND: "Bonds", CASH: "Forex", FOP: "Futures options", WAR: "Warrants", FUND: "Funds" };
+
+/**
+ * Where the money is: shares of gross position value (shorts count by size)
+ * by currency, industry, type and largest holdings, in the base currency.
+ * Null when positions in several currencies can't be converted.
+ */
+export function allocation(positions, accounts = []) {
+  const priced = positions.filter((p) => p.marketValue !== null && p.marketValue !== 0);
+  if (!priced.length) return null;
+  const currencies = new Set(priced.map((p) => p.currency));
+  const bases = new Set(accounts.map((a) => a.currency).filter(Boolean));
+  let base = bases.size === 1 ? [...bases][0] : null;
+  const rates = {};
+  for (const a of accounts) Object.assign(rates, a.rates ?? {});
+  if (base) rates[base] = 1;
+  if (!base && currencies.size === 1) {
+    base = [...currencies][0];
+    rates[base] = 1;
+  }
+  if (!base || [...currencies].some((c) => !Number.isFinite(rates[c]) || rates[c] <= 0)) return null;
+
+  const rows = priced.map((p) => ({ ...p, size: Math.abs(p.marketValue) * rates[p.currency] }));
+  const total = rows.reduce((s, r) => s + r.size, 0);
+  const group = (keyOf, limit = 6) => {
+    const sums = new Map();
+    for (const r of rows) {
+      const key = keyOf(r);
+      sums.set(key, (sums.get(key) ?? 0) + r.size);
+    }
+    const sorted = [...sums].map(([label, value]) => ({ label, value, share: (value / total) * 100 })).sort((a, b) => b.value - a.value);
+    if (sorted.length <= limit) return sorted;
+    // Fold the tail into one "Other" row instead of an endless list.
+    const rest = sorted.slice(limit - 1);
+    const value = rest.reduce((s, x) => s + x.value, 0);
+    return [...sorted.slice(0, limit - 1), { label: `Other (${rest.length})`, value, share: (value / total) * 100 }];
+  };
+  const types = new Set(rows.map((r) => r.secType));
+  return {
+    currency: base,
+    total,
+    byCurrency: group((r) => r.currency),
+    byIndustry: rows.some((r) => r.industry) ? group((r) => r.industry || "Unknown") : null,
+    byType: types.size > 1 ? group((r) => TYPE_NAMES[r.secType] ?? r.secType) : null,
+    holdings: group((r) => r.symbol, 6),
+  };
+}

@@ -30,11 +30,17 @@ function el(tag, className, text) {
   return node;
 }
 
+function setShown(node, shown) {
+  node.classList.toggle("hidden", !shown);
+  node.classList.toggle("flex", shown);
+}
+
 function showNotice(title, text) {
   els.noticeTitle.textContent = title;
   els.noticeText.textContent = text;
   els.notice.classList.remove("hidden");
   els.tableWrap.classList.add("hidden");
+  setShown(document.getElementById("positions-head"), false);
   els.totals.replaceChildren();
   els.accounts.textContent = "";
 }
@@ -189,6 +195,7 @@ function renderActivity(activity, showAccount) {
 
   const { orders, trades } = activity;
   els.ordersEmpty.classList.toggle("hidden", orders.length > 0);
+  document.querySelector('[data-export="orders"]').disabled = orders.length === 0;
   els.ordersWrap.classList.toggle("hidden", orders.length === 0);
   els.orders.replaceChildren(
     ...orders.map((o) => {
@@ -214,6 +221,7 @@ function renderActivity(activity, showAccount) {
   );
 
   els.tradesEmpty.classList.toggle("hidden", trades.length > 0);
+  document.querySelector('[data-export="trades"]').disabled = trades.length === 0;
   els.tradesWrap.classList.toggle("hidden", trades.length === 0);
   els.trades.replaceChildren(
     ...trades.map((t) => {
@@ -255,6 +263,7 @@ function render(portfolio) {
 
   els.notice.classList.add("hidden");
   els.tableWrap.classList.remove("hidden");
+  setShown(document.getElementById("positions-head"), true);
   const accounts = [...new Set(portfolio.positions.map((p) => p.account))];
   els.accounts.textContent = portfolio.demo
     ? "Demo account"
@@ -262,6 +271,8 @@ function render(portfolio) {
       ? `Account ${accounts[0]}`
       : `${accounts.length} accounts`;
   renderTotals(portfolio.totals, portfolio.baseTotal);
+  renderAccountHistory(portfolio.accountHistory, portfolio.demo);
+  renderAllocation(portfolio.allocation);
   els.positions.replaceChildren(...portfolio.positions.map((p) => renderRow(p, accounts.length > 1)));
 }
 
@@ -269,3 +280,20 @@ window.api.onPortfolio(render);
 window.api.onStatus((state) => paintStatus(els.status, state));
 window.api.getPortfolio().then(render);
 window.api.getState().then(({ status }) => paintStatus(els.status, status));
+
+// CSV export: main asks where to save; the status line tells screen readers how it went.
+for (const button of document.querySelectorAll(".export-csv")) {
+  button.addEventListener("click", async () => {
+    button.disabled = true;
+    const result = await window.api.exportCsv(button.dataset.export);
+    button.disabled = false;
+    const status = document.getElementById("export-status");
+    if (result.ok) {
+      status.textContent = `Saved ${result.filePath}`;
+      button.textContent = "Saved";
+      setTimeout(() => (button.textContent = "Export CSV"), 2500);
+    } else if (!result.canceled) {
+      status.textContent = result.error;
+    }
+  });
+}

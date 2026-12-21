@@ -345,7 +345,7 @@ export default class IbkrFeed extends PriceFeed {
       if (this.ib !== ib) return;
       const lookup = this.nameLookups.get(reqId);
       if (lookup) {
-        lookup(niceCompanyName(details.longName));
+        lookup({ name: niceCompanyName(details.longName), industry: details.industry || null });
         return;
       }
       const symbol = this.contractReqs.get(reqId);
@@ -518,11 +518,11 @@ export default class IbkrFeed extends PriceFeed {
     const top = rows.sort((a, b) => a.rank - b.rank).slice(0, SCAN_ROWS);
     return Promise.all(
       top.map(async (row) => {
-        const [quote, name] = await Promise.all([this.#snapshot(row.conId), this.#companyName(row.conId)]);
+        const [quote, info] = await Promise.all([this.#snapshot(row.conId), this.#contractInfo(row.conId)]);
         return {
           rank: row.rank + 1,
           symbol: scanSymbol(marketKey, row.symbol),
-          name,
+          name: info?.name ?? null,
           currency: row.currency,
           price: quote.last ?? quote.close,
           change: changePct(quote.last, quote.close),
@@ -585,14 +585,15 @@ export default class IbkrFeed extends PriceFeed {
     });
   }
 
-  #companyName(conId) {
+  /** Company name and industry for one contract, or null. */
+  #contractInfo(conId) {
     return new Promise((resolve) => {
       const reqId = this.nextNameReqId++;
       const timer = setTimeout(() => done(null), SNAPSHOT_TIMEOUT_MS);
-      const done = (name) => {
+      const done = (info) => {
         clearTimeout(timer);
         this.nameLookups.delete(reqId);
-        resolve(name);
+        resolve(info);
       };
       this.nameLookups.set(reqId, done);
       this.ib.reqContractDetails(reqId, { conId, exchange: "SMART" });
@@ -671,8 +672,20 @@ export default class IbkrFeed extends PriceFeed {
         dailyPnL: null,
         pnlValue: null,
         pnlReqId: null,
+        industry: null,
+        name: null,
       });
       this.positionsByReq.set(reqId, key);
+      // Industry for the allocation view; positions don't carry it.
+      if (contract.conId) {
+        this.#contractInfo(contract.conId).then((info) => {
+          const position = this.positions.get(key);
+          if (!info || !position) return;
+          position.industry = info.industry;
+          position.name = info.name;
+          this.portfolioDirty = true;
+        });
+      }
       if (contract.conId && account) {
         const pnlReqId = this.nextPnlSingleReqId++;
         this.positions.get(key).pnlReqId = pnlReqId;

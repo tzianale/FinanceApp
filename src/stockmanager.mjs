@@ -4,7 +4,8 @@ import DemoFeed from "./feeds/demo.mjs";
 import DataStorage from "./datastorage.mjs";
 import Stock from "./stock.mjs";
 import { SYMBOL_PATTERN, normalizeSymbol } from "./symbol.mjs";
-import { buildPortfolio } from "./portfolio.mjs";
+import { buildPortfolio, allocation } from "./portfolio.mjs";
+import { recordValue, totalAccountValue, demoAccountLog } from "./accountlog.mjs";
 import { describeOrderType, describeOrderStatus } from "./activity.mjs";
 import { SCANS, DISCOVER_MARKETS } from "./scanner.mjs";
 import { summaryDue, buildSummary, marketOfSymbol, marketOfCurrency, localDay } from "./summary.mjs";
@@ -48,6 +49,8 @@ export default class StockManager extends EventEmitter {
     this.activity = null; // { trades, orders }, once the feed sends them
     this.scanCache = new Map(); // "kind|market" -> { at, rows: Promise }
     this.knownFills = null; // trade keys seen since connecting; null until the first list
+    this.accountLog = this.storage.getValue("accountLog", { currency: null, entries: [] });
+    this.accountLogSaved = 0;
     this.summaryTimer = setInterval(() => this.#checkSummary(), 60_000);
   }
 
@@ -57,6 +60,7 @@ export default class StockManager extends EventEmitter {
 
   stop() {
     clearInterval(this.summaryTimer);
+    if (!this.demo) this.storage.setValue("accountLog", this.accountLog);
     this.feed?.close();
     this.#save();
   }
@@ -230,7 +234,12 @@ export default class StockManager extends EventEmitter {
     if (!supported || this.rawPositions === null) {
       return { supported, loaded: false, demo: this.demo, positions: [], totals: [], baseTotal: null, accounts, activity };
     }
-    return { supported, loaded: true, demo: this.demo, accounts, activity, ...buildPortfolio(this.rawPositions, accounts) };
+    const built = buildPortfolio(this.rawPositions, accounts);
+    return {
+      supported, loaded: true, demo: this.demo, accounts, activity, ...built,
+      allocation: allocation(built.positions, accounts),
+      accountHistory: this.#accountHistory(),
+    };
   }
 
   getStocks() {
@@ -280,6 +289,7 @@ export default class StockManager extends EventEmitter {
     });
     this.feed.on("account", (accounts) => {
       this.accounts = accounts;
+      this.#recordAccountValue(accounts);
       if (this.rawPositions !== null) this.emit("portfolio", this.getPortfolio());
     });
     this.feed.on("activity", (activity) => {
@@ -311,6 +321,30 @@ export default class StockManager extends EventEmitter {
       this.knownFills.add(keys[i]);
       this.emit("fill", trade);
     });
+  }
+
+  /** Keeps one account value per day; written to disk at most every 10 minutes. */
+  #recordAccountValue(accounts) {
+    const total = totalAccountValue(accounts);
+    if (!total || this.demo) return;
+    const day = localDay(Date.now());
+    // A change of base currency starts a new log rather than mixing currencies.
+    const entries = this.accountLog.currency === total.currency ? this.accountLog.entries : [];
+    const isNewDay = entries.at(-1)?.day !== day;
+    this.accountLog = { currency: total.currency, entries: recordValue(entries, day, total.value) };
+    if (isNewDay || Date.now() - this.accountLogSaved > 10 * 60_000) {
+      this.storage.setValue("accountLog", this.accountLog);
+      this.accountLogSaved = Date.now();
+    }
+  }
+
+  /** The account value log; the demo gets a made-up year. */
+  #accountHistory() {
+    if (this.demo) {
+      const total = totalAccountValue(this.accounts ?? []);
+      return total ? { currency: total.currency, entries: demoAccountLog(total.value, localDay(Date.now())) } : { currency: null, entries: [] };
+    }
+    return this.accountLog;
   }
 
   /** Sends the end-of-day summary once, after the last followed market closes. */

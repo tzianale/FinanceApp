@@ -19,8 +19,11 @@ Get the latest version from [Releases](https://github.com/tzianale/FinanceApp/re
 - **Symbol search:** type a company name and pick the listing
 - **Charts** from 1 day to 5 years, with bid/ask, day and 52-week range, and dividends
 - **Portfolio:** net liquidation, cash per currency, buying power, today's P/L per position, totals in your base currency, open orders and recent trades with commissions
+- **Account value over time** and **allocation** by position, currency and industry
+- **CSV export** of positions, orders and trades
 - **Discover:** top gainers, losers and most active stocks in the US, Zurich, London, Frankfurt and Tokyo, from IBKR's market scanner
-- **Price alerts** as desktop notifications
+- **Alerts** for a price, a day move of X% or a new 52-week high or low
+- **Notifications** when an order fills, and a summary after the markets close
 - **Tray icon** with your watchlist; closing the window keeps prices and alerts running
 - Delayed prices without a market data subscription, clearly marked
 - Read-only: the app never sends orders

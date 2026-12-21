@@ -1,6 +1,9 @@
 import path from "path";
 import { fileURLToPath } from "url";
-import { app, BrowserWindow, ipcMain, Notification, shell } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Notification, shell } from "electron";
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { exportCsv } from "./src/csv.mjs";
 import { describeFill } from "./src/summary.mjs";
 import squirrelStartup from "electron-squirrel-startup";
 import StockManager from "./src/stockmanager.mjs";
@@ -165,6 +168,19 @@ function registerIpc() {
   ipcMain.handle("remove-stock", (_event, symbol) => manager.removeStock(symbol));
   ipcMain.handle("update-settings", (_event, changes) => manager.updateSettings(changes));
   ipcMain.handle("get-portfolio", () => manager.getPortfolio());
+  ipcMain.handle("export-csv", async (event, kind) => {
+    const file = exportCsv(String(kind), manager.getPortfolio());
+    if (!file) return { ok: false, error: "Nothing to export yet." };
+    const owner = BrowserWindow.fromWebContents(event.sender);
+    const { canceled, filePath } = await dialog.showSaveDialog(owner, {
+      defaultPath: join(app.getPath("documents"), file.filename),
+      filters: [{ name: "CSV", extensions: ["csv"] }],
+    });
+    if (canceled || !filePath) return { ok: false, canceled: true };
+    // A byte-order mark so Excel reads the file as UTF-8.
+    await writeFile(filePath, "\uFEFF" + file.text, "utf8");
+    return { ok: true, filePath };
+  });
   ipcMain.handle("set-alert", (_event, symbol, alert) => manager.setAlert(symbol, alert));
   ipcMain.handle("get-history", (_event, symbol, range) => manager.getHistory(symbol, range));
   ipcMain.handle("search-symbols", (_event, query) => manager.searchSymbols(query));

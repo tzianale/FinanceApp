@@ -397,7 +397,7 @@ test("market scan: rows with names, prices and change", async (t) => {
   tws.emit(EventName.tickPrice, snaps[0], TickType.DELAYED_CLOSE, 80);
   tws.emit(EventName.tickSnapshotEnd, snaps[0]);
   tws.emit(EventName.error, new Error("No market data"), 354, snaps[1]);
-  tws.emit(EventName.contractDetails, names[0], { longName: "NESTLE SA-REG" });
+  tws.emit(EventName.contractDetails, names[0], { longName: "NESTLE SA-REG", industry: "Consumer, Non-cyclical" });
   tws.emit(EventName.contractDetailsEnd, names[0]);
   tws.emit(EventName.contractDetailsEnd, names[1]);
   const rows = await result;

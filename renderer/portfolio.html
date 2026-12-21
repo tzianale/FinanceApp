@@ -45,6 +45,39 @@
 
       <section id="totals" class="mb-6 grid divide-granite-200 rounded-plate border border-granite-200 bg-white max-sm:divide-y sm:auto-cols-fr sm:grid-flow-col sm:divide-x" aria-label="Totals by currency"></section>
 
+      <section id="history-section" class="mb-6 hidden" aria-labelledby="history-title">
+        <div class="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          <div>
+            <h2 id="history-title" class="font-display text-xl font-semibold text-granite-900">Account value</h2>
+            <p id="history-change" class="font-display text-sm font-semibold tabular-nums"></p>
+          </div>
+          <div id="history-ranges" class="segmented" role="group" aria-label="Account value range">
+            <button type="button" data-range="1M">1M</button>
+            <button type="button" data-range="6M">6M</button>
+            <button type="button" data-range="1Y">1Y</button>
+            <button type="button" data-range="All">All</button>
+          </div>
+        </div>
+        <div class="panel relative">
+          <svg id="history-chart" class="h-56 w-full" tabindex="0" role="img" aria-label="Account value"></svg>
+          <div id="history-tip" class="pointer-events-none absolute top-3 hidden whitespace-nowrap rounded-[3px] bg-fir px-2 py-1 font-display text-[13px] font-semibold tabular-nums text-white"></div>
+          <p id="history-message" class="absolute inset-0 flex items-center justify-center px-8 text-center text-granite-600"></p>
+        </div>
+        <p id="history-note" class="mt-2 text-xs text-granite-600">Recorded by this app once a day while it runs; IBKR's API doesn't provide past account values.</p>
+      </section>
+
+      <section id="allocation-section" class="mb-6 hidden" aria-labelledby="allocation-title">
+        <div class="mb-3 flex flex-wrap items-baseline justify-between gap-x-4">
+          <h2 id="allocation-title" class="font-display text-xl font-semibold text-granite-900">Allocation</h2>
+          <p id="allocation-note" class="text-xs text-granite-600"></p>
+        </div>
+        <div id="allocation"></div>
+      </section>
+
+      <div id="positions-head" class="mb-3 hidden flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <h2 class="font-display text-xl font-semibold text-granite-900">Positions</h2>
+        <button type="button" class="btn-quiet export-csv" data-export="positions">Export CSV</button>
+      </div>
       <div id="table-wrap" class="board hidden overflow-x-auto">
         <table class="w-full text-right tabular-nums">
           <caption class="sr-only">Positions</caption>
@@ -67,8 +100,12 @@
       <section id="orders-section" class="mt-10 hidden" aria-labelledby="orders-title">
         <div class="mb-3 flex flex-wrap items-baseline justify-between gap-x-4">
           <h2 id="orders-title" class="font-display text-xl font-semibold text-granite-900">Open orders</h2>
-          <p class="text-xs text-granite-600">Read-only. Change or cancel orders in TWS.</p>
+          <div class="flex items-center gap-4">
+            <p class="text-xs text-granite-600">Read-only. Change or cancel orders in TWS.</p>
+            <button type="button" class="btn-quiet export-csv" data-export="orders">Export CSV</button>
+          </div>
         </div>
+        <p id="export-status" class="sr-only" role="status"></p>
         <p id="orders-empty" class="panel hidden text-granite-600">No open orders.</p>
         <div id="orders-wrap" class="board overflow-x-auto">
           <table class="w-full text-right tabular-nums">
@@ -91,7 +128,10 @@
       <section id="trades-section" class="mt-10 hidden" aria-labelledby="trades-title">
         <div class="mb-3 flex flex-wrap items-baseline justify-between gap-x-4">
           <h2 id="trades-title" class="font-display text-xl font-semibold text-granite-900">Recent trades</h2>
-          <p class="text-xs text-granite-600">IBKR gives apps only your latest trades, not the full history.</p>
+          <div class="flex items-center gap-4">
+            <p class="text-xs text-granite-600">IBKR gives apps only your latest trades, not the full history.</p>
+            <button type="button" class="btn-quiet export-csv" data-export="trades">Export CSV</button>
+          </div>
         </div>
         <p id="trades-empty" class="panel hidden text-granite-600">No trades recently.</p>
         <div id="trades-wrap" class="board overflow-x-auto">
@@ -115,6 +155,8 @@
     </main>
 
     <script src="status.js"></script>
+    <script src="chartmath.js"></script>
+    <script src="accountchart.js"></script>
     <script src="portfolio.js"></script>
   </body>
 </html>
