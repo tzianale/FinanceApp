@@ -36,12 +36,12 @@ const SAVE_INTERVAL_MS = 30000;
  */
 export default class StockManager extends EventEmitter {
   /**
-   * @param {{ demo?: boolean }} options
+   * @param {{ demo?: boolean, Store }} options  Store: the settings file class, see DataStorage
    */
-  constructor({ demo = false } = {}) {
+  constructor({ demo = false, Store } = {}) {
     super();
     this.demo = demo;
-    this.storage = new DataStorage(demo ? "demo" : "config");
+    this.storage = new DataStorage(demo ? "demo" : "config", { Store });
     this.stocks = this.storage.loadWatchlist();
     if (demo && this.stocks.length === 0) {
       this.stocks = ["AAPL", "MSFT", "NVDA", "SIX:NESN"].map((s) => new Stock(s));

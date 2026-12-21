@@ -1,5 +1,17 @@
-import Store from "electron-store";
+import Conf from "conf";
 import Stock from "./stock.mjs";
+
+/**
+ * A store class that keeps its JSON files in `dir` (the same format electron-store
+ * writes), for running without Electron.
+ */
+export function fileStore(dir) {
+  return class FileStore extends Conf {
+    constructor({ name, ...options }) {
+      super({ ...options, cwd: dir, configName: name, projectName: "firn" });
+    }
+  };
+}
 
 // TWS paper trading port; IB Gateway uses 4002 (paper) and 4001 (live), TWS live 7496.
 export const DEFAULT_IBKR = { host: "127.0.0.1", port: 7497, clientId: 17 };
@@ -17,8 +29,10 @@ export const DEFAULT_APP_PREFS = {
 export default class DataStorage {
   /**
    * @param {string} name  Store file name; the demo uses its own file.
+   * @param {{ Store: new (options: object) => object }} options  electron-store, or fileStore(dir)
    */
-  constructor(name = "config") {
+  constructor(name = "config", { Store } = {}) {
+    if (!Store) throw new Error("DataStorage needs a Store class.");
     // Balances and orders: readable by this user only.
     this.store = new Store({ name, configFileMode: 0o600 });
     this.#migrateLegacyData();

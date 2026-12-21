@@ -1,21 +1,25 @@
 /**
- * Main-process side of the assistant: keeps the API key (encrypted with the
- * system keychain through Electron's safeStorage), the chosen model, one
- * conversation, and a transcript the window can redraw after navigating.
+ * Backend side of the assistant: uses the API key from a key store (see
+ * keystore.mjs), keeps the chosen model, one conversation, and a transcript
+ * the window can redraw after navigating.
  */
 import Anthropic from "@anthropic-ai/sdk";
 import { Assistant, MODELS, DEFAULT_MODEL, describeError } from "./assistant.mjs";
 import { rankCandidates } from "./scoutai.mjs";
 import { claudeBrain } from "./daytrader/claudebrain.mjs";
 
+/** Shown while no key is set after the move from Electron, which left the old key unreadable. */
+export const KEY_MOVED_MESSAGE =
+  "Firn AI moved to a new engine and can't read your saved API key. Paste it once more on the Settings page; it's now kept in your system keychain.";
+
 export default class AssistantHost {
   /**
-   * @param {{ storage, manager, safeStorage, send: (event) => void }} options
+   * @param {{ storage, manager, keyStore, send: (event) => void }} options
    */
-  constructor({ storage, manager, safeStorage, send }) {
+  constructor({ storage, manager, keyStore, send }) {
     this.storage = storage;
     this.manager = manager;
-    this.safeStorage = safeStorage;
+    this.keyStore = keyStore;
     this.send = send;
     this.assistant = null;
     this.scoutClient = null;
@@ -28,26 +32,19 @@ export default class AssistantHost {
   }
 
   #key() {
-    const saved = this.storage.getValue("assistantKey", null);
-    if (!saved || !this.safeStorage.isEncryptionAvailable()) return null;
-    try {
-      return this.safeStorage.decryptString(Buffer.from(saved, "base64"));
-    } catch {
-      return null; // encrypted on another machine or user account
-    }
+    return this.keyStore.get() || null;
   }
 
-  /** Linux without a keyring falls back to a fixed key: say so instead of claiming encryption. */
-  #keyProtection() {
-    const backend = this.safeStorage.getSelectedStorageBackend?.();
-    return backend === "basic_text" ? "weak" : "keychain";
+  /** The error to show when no key is set. */
+  #noKey(fallback) {
+    return this.storage.getValue("keyMoved", false) ? KEY_MOVED_MESSAGE : fallback;
   }
 
   state() {
     return {
       configured: Boolean(this.#key()),
-      canStoreKey: this.safeStorage.isEncryptionAvailable(),
-      keyProtection: this.#keyProtection(),
+      canStoreKey: this.keyStore.available,
+      keyProtection: this.keyStore.protection,
       model: this.model,
       models: MODELS,
       busy: this.assistant?.busy ?? false,
@@ -57,12 +54,13 @@ export default class AssistantHost {
 
   setKey(key) {
     if (key === null) {
-      this.storage.setValue("assistantKey", null);
+      this.keyStore.set(null);
     } else {
       const clean = String(key).trim();
       if (!/^sk-ant-[\w-]{20,}$/.test(clean)) return { ok: false, error: "That doesn't look like an Anthropic API key. It starts with sk-ant-." };
-      if (!this.safeStorage.isEncryptionAvailable()) return { ok: false, error: "This system can't store the key safely." };
-      this.storage.setValue("assistantKey", this.safeStorage.encryptString(clean).toString("base64"));
+      if (!this.keyStore.available) return { ok: false, error: "This system can't store the key safely." };
+      this.keyStore.set(clean);
+      if (this.storage.getValue("keyMoved", false)) this.storage.setValue("keyMoved", false);
     }
     this.assistant?.stop();
     this.assistant = null;
@@ -89,7 +87,7 @@ export default class AssistantHost {
     this.lastScout = result;
     if (!result.candidates.length) return { ...result, ranking: null };
     const apiKey = this.#key();
-    if (!apiKey) return { ...result, ranking: null, rankError: "Add a Claude API key on the Assistant page to get Claude's comparison." };
+    if (!apiKey) return { ...result, ranking: null, rankError: this.#noKey("Add a Claude API key on the Assistant page to get Claude's comparison.") };
     try {
       this.scoutClient ??= new Anthropic({ apiKey });
       const ranking = await rankCandidates(this.scoutClient, this.model, result);
@@ -102,7 +100,7 @@ export default class AssistantHost {
   /** Claude as the DayTrader's decision maker, with the key and model chosen here. */
   claudeBrain() {
     const apiKey = this.#key();
-    if (!apiKey) throw new Error("Add a Claude API key on the Assistant page first.");
+    if (!apiKey) throw new Error(this.#noKey("Add a Claude API key on the Assistant page first."));
     return claudeBrain(new Anthropic({ apiKey }), this.model);
   }
 
@@ -130,7 +128,7 @@ export default class AssistantHost {
 
   ask(question) {
     const assistant = this.#assistant();
-    if (!assistant) return { ok: false, error: "Add your Anthropic API key in Settings first." };
+    if (!assistant) return { ok: false, error: this.#noKey("Add your Anthropic API key in Settings first.") };
     if (assistant.busy) return { ok: false, error: "Wait for the current answer to finish." };
     const text = String(question ?? "").trim().slice(0, 4000);
     if (!text) return { ok: false, error: "Type a question." };

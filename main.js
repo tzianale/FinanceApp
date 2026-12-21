@@ -12,6 +12,8 @@ import { describeFill } from "./src/summary.mjs";
 import squirrelStartup from "electron-squirrel-startup";
 import StockManager from "./src/stockmanager.mjs";
 import AppTray from "./src/tray.mjs";
+import Store from "electron-store";
+import { safeStorageKeyStore } from "./src/keystore.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const isMac = process.platform === "darwin";
@@ -249,7 +251,7 @@ if (squirrelStartup || !app.requestSingleInstanceLock()) {
     // The pages need no camera, location, clipboard or other web permissions; notifications come from here.
     session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
     session.defaultSession.setPermissionCheckHandler(() => false);
-    manager = new StockManager({ demo: isDemo });
+    manager = new StockManager({ demo: isDemo, Store });
     manager.on("updated", (stocks) => {
       broadcast("stock-update", stocks);
       tray?.update({ stocks });
@@ -279,7 +281,7 @@ if (squirrelStartup || !app.requestSingleInstanceLock()) {
     assistant = new AssistantHost({
       storage: manager.storage,
       manager,
-      safeStorage,
+      keyStore: safeStorageKeyStore(safeStorage, manager.storage),
       send: (event) => broadcast("assistant-event", event),
     });
     daytrader = new DayTrader({
